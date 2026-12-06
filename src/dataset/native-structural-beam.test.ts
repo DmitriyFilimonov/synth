@@ -19,6 +19,8 @@ import {
   type NativeStructuralCanonicalAssert,
   type NativeStructuralCompactNode,
   type NativeStructuralNode,
+  type NativeStructuralObserver,
+  type NativeStructuralObserverEvent,
   type NativeStructuralParent,
   type NativeStructuralProposal,
   type NativeStructuralProposeResult,
@@ -1777,17 +1779,26 @@ interface NativeParitySessionSnapshot {
 }
 
 /** Запускает одинаковый measured width fixture в full режиме. */
-function runNativeParityFixture(auditMode: 'full'): {
+function runNativeParityFixture(
+  auditMode: 'full',
+  observer?: NativeStructuralObserver,
+): {
   control: NativeStructuralWidthControlResult;
   sessions: NativeParitySessionSnapshot[];
 };
 /** Запускает одинаковый measured width fixture в compact режиме. */
-function runNativeParityFixture(auditMode: 'compact'): {
+function runNativeParityFixture(
+  auditMode: 'compact',
+  observer?: NativeStructuralObserver,
+): {
   control: CompactNativeStructuralWidthControlResult;
   sessions: NativeParitySessionSnapshot[];
 };
 /** Независимо записывает proposal snapshots обеих width-сессий. */
-function runNativeParityFixture(auditMode: 'full' | 'compact'): {
+function runNativeParityFixture(
+  auditMode: 'full' | 'compact',
+  observer?: NativeStructuralObserver,
+): {
   control:
     | NativeStructuralWidthControlResult
     | CompactNativeStructuralWidthControlResult;
@@ -1807,6 +1818,7 @@ function runNativeParityFixture(auditMode: 'full' | 'compact'): {
     workBudget: fixture.options.workBudget + 3 * expansionCost,
     maxInner: fixture.options.maxInner,
     maxBacktracks: fixture.options.maxBacktracks,
+    observer,
     createProposerSession: (): NativeStructuralProposerSession => {
       const snapshot: NativeParitySessionSnapshot = {
         estimates: [],
@@ -2086,6 +2098,146 @@ test('full and compact native audits preserve beam and width1 A/B parity', () =>
   assert.equal(full.control.width1.evaluated.length, 3);
   assert.equal(full.control.beam.expansionWork, 21);
   assert.equal(full.control.width1.expansionWork, 14);
+});
+
+/** Сверяет lifecycle пары с фактическими expansions/history одной ветви. */
+function assertObserverMatchesBranch(
+  events: readonly NativeStructuralObserverEvent[],
+  branch: 'beam' | 'width1',
+  result: NativeStructuralBeamResult,
+): void {
+  const scoped = events.filter((event) => event.branch === branch);
+  assert.equal(scoped[0]?.event, 'branch-start');
+  const branchEnd = scoped[scoped.length - 1];
+  assert.ok(branchEnd?.event === 'branch-end');
+  assert.equal(branchEnd.status, result.status);
+  assert.equal(
+    branchEnd.globalSuppressionPercent,
+    result.metrics.globalSuppressionPercent,
+  );
+  assert.equal(
+    branchEnd.windowedSuppressionPercent,
+    result.metrics.windowedSuppressionPercent,
+  );
+  assert.equal(branchEnd.workUsed, result.work.used);
+  assert.equal(branchEnd.workUnused, result.work.unused);
+  assert.equal(branchEnd.evaluatedCount, result.history.length);
+  assert.equal(branchEnd.expansionCount, result.expansions.length);
+  assert.equal(branchEnd.budgetSkipCount, result.skips.budget.length);
+  assert.equal(
+    branchEnd.expansionBudgetSkipCount,
+    result.skips.expansionBudget.length,
+  );
+  assert.equal(
+    branchEnd.groupSizeSkipCount,
+    result.skips.groupSize.length,
+  );
+
+  const proposerEvents = scoped.filter(
+    (event) =>
+      event.event === 'proposer-start' ||
+      event.event === 'proposer-end',
+  );
+  assert.equal(proposerEvents.length, 2 * result.expansions.length);
+  for (const [index, expansion] of result.expansions.entries()) {
+    const start = proposerEvents[2 * index];
+    const end = proposerEvents[2 * index + 1];
+    assert.ok(start?.event === 'proposer-start');
+    assert.ok(end?.event === 'proposer-end');
+    for (const event of [start, end]) {
+      assert.equal(event.parentKey, expansion.parentKey);
+      assert.equal(event.depth, expansion.depth);
+    }
+    assert.equal(end.cost, expansion.cost);
+    assert.equal(end.candidateCount, expansion.candidateKeys.length);
+  }
+
+  const evaluatorEvents = scoped.filter(
+    (event) =>
+      event.event === 'evaluator-start' ||
+      event.event === 'evaluator-end',
+  );
+  assert.equal(evaluatorEvents.length, 2 * result.history.length);
+  for (const [index, history] of result.history.entries()) {
+    const start = evaluatorEvents[2 * index];
+    const end = evaluatorEvents[2 * index + 1];
+    const node = result.evaluated[index];
+    assert.ok(start?.event === 'evaluator-start');
+    assert.ok(end?.event === 'evaluator-end');
+    assert.ok(node !== undefined);
+    for (const event of [start, end]) {
+      assert.equal(event.parentKey, history.parentKey);
+      assert.equal(event.depth, history.depth);
+      assert.equal(event.groupSize, history.groupSize);
+      assert.equal(event.estimatedWork, history.estimatedWork);
+      assert.deepEqual(event.slots, history.proposal.slots);
+      assert.equal(event.origin, history.proposal.origin ?? null);
+      assert.ok(event.candidateIndex !== undefined);
+      assert.ok(event.candidateIndex >= 0);
+    }
+    assert.equal(end.cost, history.cost);
+    assert.equal(
+      end.globalSuppressionPercent,
+      node.score.globalSuppressionPercent,
+    );
+    assert.equal(
+      end.windowedSuppressionPercent,
+      node.score.windowedSuppressionPercent,
+    );
+  }
+}
+
+test('native observers preserve full results and follow branch history order', () => {
+  const baseline = runNativeParityFixture('full');
+  const events: NativeStructuralObserverEvent[] = [];
+  const observed = runNativeParityFixture('full', (event) => {
+    events.push(structuredClone(event));
+  });
+  let throwingCalls = 0;
+  const throwing = runNativeParityFixture('full', () => {
+    throwingCalls += 1;
+    throw new Error('synthetic observer failure');
+  });
+
+  assert.deepEqual(observed.control, baseline.control);
+  assert.deepEqual(throwing.control, baseline.control);
+  assert.deepEqual(observed.sessions, baseline.sessions);
+  assert.deepEqual(throwing.sessions, baseline.sessions);
+  assert.equal(observed.sessions.length, 2);
+  assert.equal(throwingCalls, events.length);
+  assertObserverMatchesBranch(events, 'beam', observed.control.beam);
+  assertObserverMatchesBranch(
+    events,
+    'width1',
+    observed.control.width1,
+  );
+  const beamEnd = events.findIndex(
+    (event) =>
+      event.event === 'branch-end' && event.branch === 'beam',
+  );
+  const widthStart = events.findIndex(
+    (event) =>
+      event.event === 'branch-start' && event.branch === 'width1',
+  );
+  assert.ok(beamEnd >= 0);
+  assert.ok(widthStart > beamEnd);
+
+  const singleFixture = coefficientFixture(1, 'legacy', 256);
+  const singleEvents: NativeStructuralObserverEvent[] = [];
+  const single = runNativeStructuralBeam({
+    ...singleFixture.options,
+    observer: (event) => singleEvents.push(event),
+  });
+  assert.deepEqual(
+    single,
+    runNativeStructuralBeam(singleFixture.options),
+  );
+  assert.equal(singleEvents[0]?.event, 'branch-start');
+  assert.equal(singleEvents[0]?.branch, 'single');
+  assert.equal(
+    singleEvents[singleEvents.length - 1]?.event,
+    'branch-end',
+  );
 });
 
 /** Независимо повторяет прежнюю fixed-offset сумму без retained solo-cache. */

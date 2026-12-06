@@ -67,6 +67,12 @@ import {
 } from './quadrature-refit';
 import { withAttackBoost } from './quadrature-refit-run';
 import {
+  createRunnerProgressReporter,
+  type RunnerProgressLogger,
+  type RunnerProgressReporter,
+  type RunnerProgressWriter,
+} from './runner-progress';
+import {
   createResidualStructuralProposer,
   createEmptyResidualStructuralWork,
   RESIDUAL_STRUCTURAL_WORK_CATEGORIES,
@@ -135,6 +141,10 @@ export interface StructuralBeamRunDependencies {
       usefulZone: { start: number; end: number };
     },
   ) => ResidualStructuralProposerOptions;
+  /** Test-only подмена побочной записи progress.json; CLI её не принимает. */
+  progressWriter?: RunnerProgressWriter;
+  /** Test-only подмена console progress; по умолчанию печатает console.log. */
+  progressLogger?: RunnerProgressLogger;
 }
 
 interface DatasetManifest {
@@ -1748,13 +1758,22 @@ async function loadVerifiedSeed(arg: {
   };
 }
 
-/** Обрабатывает один canonical source и сохраняет обе paired ветви. */
+/**
+ * Обрабатывает один canonical source и сохраняет обе paired ветви.
+ *
+ * @param arg - Настройки runner, manifest, сид, test hooks и progress reporter
+ * @returns Отчёт сохранённого сида либо null для missing/not completed source
+ * @throws Error при невалидном source, solver failure или сбое записи артефактов
+ * @remarks Native observer пересылает metadata события через `arg.progress`.
+ *   Reporter изолирует свои побочные ошибки от solver и canonical guards.
+ */
 async function processSeed(arg: {
   options: StructuralBeamCliOptions;
   manifest: DatasetManifest;
   manifestPath: string;
   seed: number;
   dependencies: StructuralBeamRunDependencies;
+  progress: RunnerProgressReporter;
 }): Promise<StructuralBeamSeedReport | null> {
   const started = Date.now();
   const loaded = await loadVerifiedSeed(arg);
@@ -1816,6 +1835,13 @@ async function processSeed(arg: {
       maxInner: arg.options.maxInner,
       maxBacktracks: arg.options.maxBacktracks,
       auditMode: 'compact',
+      observer: (event) => {
+        arg.progress.report({
+          ...event,
+          slug: arg.options.slug,
+          seed: arg.seed,
+        });
+      },
       createProposerSession: createCapturedFactory({
         patch: loaded.patch,
         target: loaded.target,
@@ -2092,6 +2118,10 @@ async function checkpointReport(arg: {
  *   Corrupt run, canonical mismatch и прочие ошибки попадают в report, а CLI
  *   завершается с exit code 1. После каждого сида runner атомарно пишет
  *   checkpoints и не удаляет чужие или частично записанные файлы.
+ *   Дополнительно он публикует metadata-only события сидов и native solver в
+ *   console и `<outDir>/progress.json`. Ошибки console/progress-файла не
+ *   попадают в report или gate и не останавливают поиск; последний snapshot
+ *   не заменяет resume checkpoint.
  */
 export async function runStructuralBeamScreening(
   options: StructuralBeamCliOptions,
@@ -2106,6 +2136,11 @@ export async function runStructuralBeamScreening(
     throw new Error(`Missing or corrupt manifest: ${manifestPath}`);
   }
   const manifest = normalizeManifest(rawManifest);
+  const progress = createRunnerProgressReporter({
+    outDir: options.outDir,
+    writer: dependencies.progressWriter,
+    logger: dependencies.progressLogger,
+  });
   const createdAt = new Date().toISOString();
   const started = Date.now();
   return withAttackBoost(manifest.attackBoost, async () => {
@@ -2114,6 +2149,11 @@ export async function runStructuralBeamScreening(
     const skips: StructuralBeamRunSkip[] = [];
     for (const seed of options.seeds) {
       let skipReason: StructuralBeamRunSkip['reason'] | null = null;
+      progress.report({
+        event: 'seed-start',
+        slug: options.slug,
+        seed,
+      });
       try {
         const run = await processSeed({
           options,
@@ -2121,6 +2161,7 @@ export async function runStructuralBeamScreening(
           manifestPath,
           seed,
           dependencies,
+          progress,
         });
         if (run === null) {
           const runPath = join(
@@ -2137,11 +2178,29 @@ export async function runStructuralBeamScreening(
             seed,
             reason: skipReason,
           });
+          progress.report({
+            event: 'seed-skipped',
+            slug: options.slug,
+            seed,
+            reason: skipReason,
+          });
           console.log(
             `SKIP ${options.slug}/seed-${seed}: ${skipReason}`,
           );
         } else {
           runs.push(run);
+          progress.report({
+            event: 'seed-completed',
+            slug: options.slug,
+            seed,
+            beamStatus: run.beam.status,
+            width1Status: run.width1.status,
+            beamGlobalDelta: run.beam.saved.globalDelta,
+            width1GlobalDelta: run.width1.saved.globalDelta,
+            beamWorkUsed: run.beam.work.used,
+            width1WorkUsed: run.width1.work.used,
+            warningCount: run.warnings.length,
+          });
           console.log(
             `RESULT ${options.slug} seed=${seed} ` +
               `beam=${run.beam.saved.globalDelta.toFixed(6)} ` +
@@ -2154,6 +2213,12 @@ export async function runStructuralBeamScreening(
         const detail =
           error instanceof Error ? error.message : String(error);
         errors.push({
+          slug: options.slug,
+          seed,
+          message: detail,
+        });
+        progress.report({
+          event: 'seed-error',
           slug: options.slug,
           seed,
           message: detail,
@@ -2183,6 +2248,14 @@ export async function runStructuralBeamScreening(
       skips,
     });
     await checkpointReport({ options, seed: null, report });
+    progress.report({
+      event: 'run-completed',
+      slug: options.slug,
+      completedSeeds: report.gate.completedSeeds,
+      errors: report.errors.length,
+      skips: report.skips.length,
+      gatePass: report.gate.pass,
+    });
     return report;
   });
 }
