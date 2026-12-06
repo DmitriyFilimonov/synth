@@ -42,6 +42,17 @@
   SHA и media-метаданные. Baseline сохранён с `qualityLawScore=null` и
   `poorKick=null`. Это только две группы происхождения, поэтому сильную
   независимость они не доказывают; enhance ещё не запускался.
+- Механический `enhance-blind-tournament-run.ts` влит merge `fd963ac`:
+  25/25 synthetic tests и повторная ревизия PASS. Он проверяет настоящие
+  input/result enhance-pairs, canonical PCM/WAV и balanced A/B, но оставляет
+  происхождение jobs/priors/code как manifest-attestation и всегда ждёт
+  человеческих голосов. Реального Q5-пакета и голосов пока нет.
+- Разбор текущего pipeline подтвердил: скалярного `qualityLawScore` и
+  классификатора `poorKick` нет. Поэтому запущен только match-only screening
+  Colombo LV1 и Synth Kick06 на ревизии `8aa650b`: один представитель каждой
+  группы, четыре сида, 300 итераций, 50 осцилляторов, integral, boost 1.
+  Выбор зафиксирован по происхождению до результатов. Это кандидатная
+  диагностика, не Q1–Q3 PASS и не enhance.
 - BOg structural recovery group 555278 ещё работает на старом коде;
   его gate и объединение четырёх сидов остаются отдельным обязательным
   пунктом. Water_15 structural v2 не отменяется из-за NO GO другой ветки.
