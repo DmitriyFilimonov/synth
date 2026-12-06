@@ -20,12 +20,14 @@
   на ревизии `29a76ce`. Полный набор завершил 504/504, backend/web build
   и статические проверки прошли. Synthetic known-answer доказал эффект
   модуляции, но не real-качество.
-- Real water_15 завершён на четырёх сидах без errors/warnings. Средний
-  прирост saved beam составил +0.537374 п.п., residual RMS reduction —
-  10.313504%. Лучший независимо проверенный global — 96.102188% на seed 4.
-  Base и discovery gate дали NO GO; 98% не достигнуто. По заранее
-  зафиксированному критерию carrier modulation закрыт как основная ставка.
-  Все восемь saved patch/WAV независимо перерендерены, global совпал точно.
+- Real water_15 и BOg завершены на четырёх сидах без errors/warnings.
+  На water_15 средний прирост saved beam составил +0.537374 п.п., residual
+  RMS reduction — 10.313504%, лучший global — 96.102188% на seed 4.
+  На BOg средний прирост составил +1.135977 п.п., residual RMS reduction —
+  6.540045%, лучший global — 85.765875% на seed 2. Оба base/discovery gate
+  дали NO GO; 98% не достигнуто. По заранее зафиксированному критерию
+  carrier modulation закрыт как основная ставка. Все 16 saved patch/WAV
+  независимо перерендерены, global совпал точно.
 - Q5-пакет `water15-onset-discovery-blind` отозван как протокол сервиса
   улучшения. Пользователь справедливо указал: выбор между исходником и
   reverse-synthesis candidate не проверяет улучшение плохой бочки.
@@ -50,14 +52,15 @@
 - Water_15 holdout дал **NO GO** по заранее зафиксированному gate:
   mean Δglobal +2.463 п.п. при пороге 4.6. Второй порог (residual RMS
   reduction ≥ 25%) пройден с запасом (31.97%).
-- Остаток water seed 4: 61% остаточной энергии живёт после 120 мс,
-  48% остатка — в полосе 20–120 Гц. Для 98% нужна residual energy
-  0.04% против текущих 0.19%. То есть **недостающие 2.4 п.п. лежат
-  в низкочастотном хвосте**, и это модуляция носителя, а не новые тоны.
-- Закон качества (Q1–Q5) не доказан. Q5 заблокирован: пользователь
-  послушал слепой пакет, но дал общее впечатление, а не выбор A/B
-  внутри каждой из четырёх пар. Q4 ждёт согласования допусков.
-  Q1–Q3 упираются в малое число независимых «плохих» бочек.
+- Тогдашняя гипотеза объясняла остаток water seed 4 низкочастотным
+  хвостом: 61% остаточной энергии после 120 мс и 48% в полосе 20–120 Гц.
+  Для 98% нужна residual energy 0.04% против тогдашних 0.19%. Последующий
+  carrier-эксперимент не подтвердил достаточность этого объяснения: NO GO.
+- Закон качества (Q1–Q5) не доказан. На момент передачи Q5 ошибочно
+  связывался с отсутствием pairwise выбора; позднее протокол отозван,
+  потому что исходник против match не проверяет enhance. Q4 ждёт
+  согласования допусков. Q1–Q3 упираются в малое число независимых
+  «плохих» бочек.
 
 ### Активная техническая ветка
 
@@ -189,10 +192,11 @@ transient, delayed CD, full-patch Jacobian, structural beam (три
    discovery). Пуш master и тега.
 2. Перебазировать/перенести carrier-modulation на новый master
    (сейчас база и так `16fbecd`, конфликт маловероятен).
-3. После вливания зафиксировать в LOG.md статус: water NO GO,
-   лучший global 95.609%, blind-пакет опубликован, Q5 ждёт голоса.
+3. После вливания зафиксировать в LOG.md статус: water NO GO и лучший
+   global 95.609%. Первоначальная запись об ожидании Q5-голосов позднее
+   исправлена: протокол отозван, пакет оставлен для onset-диагностики.
 
-### Этап 2 — carrier modulation (water_15 завершён с NO GO)
+### Этап 2 — carrier modulation (оба таргета завершены с NO GO)
 
 Это главный исследовательский приоритет: residual-анализ показывает,
 что недостающая энергия water_15 — низкочастотный хвост, который
@@ -226,11 +230,12 @@ transient, delayed CD, full-patch Jacobian, structural beam (три
    attack/decay в automatic поиске) либо на закон качества (этап 4).
 
 **Итог:** water_15 дал mean Δglobal +0.537374 п.п., residual RMS reduction
-10.313504%, improved 4/4 и modulated saved 4/4. Ни один сид не достиг 98%;
-лучший global — 96.102188%. Независимый verifier подтвердил все восемь
-saved patch/WAV и provenance. Условие остановки сработало: направление
-закрыто как основная ставка, несмотря на положительный небольшой эффект.
-Пороги и W после результатов не менялись.
+10.313504%, improved 4/4 и modulated saved 4/4; лучший global — 96.102188%.
+BOg дал +1.135977 п.п. и 6.540045%, improved 4/4 и modulated saved 4/4;
+лучший global — 85.765875%. Ни один сид не достиг 98%. Независимый verifier
+подтвердил все 16 saved patch/WAV и provenance. Условие остановки сработало:
+направление закрыто как основная ставка, несмотря на положительный небольшой
+эффект. Пороги и W после результатов не менялись.
 
 ### Этап 3 — разобрать recovery и закрыть BOg v2 (по готовности)
 
@@ -330,6 +335,7 @@ saved patch/WAV и provenance. Условие остановки сработа�
 | BOg discovery + независимая проверка | `/opt/synth/datasets/structural-onset-discovery-bog-v1/` |
 | Слепой пакет для onset-диагностики, отзыв Q5 и id UI-jobs | `/opt/synth/datasets/water15-onset-discovery-blind/`, `q5-protocol-review.json` |
 | Carrier water_15, canonical patch/WAV и независимая проверка | `/opt/synth/datasets/carrier-modulation-water15-v1/` |
+| Carrier BOg, canonical patch/WAV и независимая проверка | `/opt/synth/datasets/carrier-modulation-bog-v1/` |
 | Состояние тестов/recovery | `/opt/synth/datasets/structural-onset-discovery-tests-scheduling.json` |
 | Recovery сидов 1–2 (готовые) | `/opt/synth/datasets/structural-beam-bog-v2/` |
 | Recovery сидов 3–4 (считается) | process group 555278, лог `structural-beam-bog-v2-recovery.log` (пуст до первого чекпоинта) |

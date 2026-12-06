@@ -92,6 +92,8 @@ export interface CreateEnhanceJobRequest {
 export interface MatchParams {
   numOscillators: number;
   maxIterations: number;
+  /** Только диагностический WAV: не показывать служебный suppression. */
+  diagnosticOnly?: boolean;
   stepGrowthAdd?: number;
   stepDecayFactor?: number;
   /** См. `MatchRequestBody.attackBoost`. */

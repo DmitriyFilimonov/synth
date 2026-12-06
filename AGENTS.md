@@ -69,8 +69,9 @@ simple-init-vector). Пользователь задаёт только пара
   На water_15 holdout automatic onset дал 95.608945%, но средний прирост
   +2.463097 п.п. не прошёл заранее заданный порог 4.6 п.п. Последующий
   carrier modulation на `29a76ce` поднял лучший независимо проверенный global
-  до 96.102188%, но средний прирост составил только +0.537374 п.п., residual
-  RMS reduction — 10.313504%; base/discovery NO GO, ни один сид не достиг 98%.
+  до 96.102188% на water_15 и до 85.765875% на BOg. Средний прирост составил
+  только +0.537374 и +1.135977 п.п., residual RMS reduction — 10.313504 и
+  6.540045%; оба base/discovery gate дали NO GO, ни один сид не достиг 98%.
   Направление закрыто как основная ставка по критерию, записанному до прогона.
   Историческое плато ~50% на single-scale и ~63% на однооконном
   описано в `README.md`. Это промежуточное состояние, а не цель: изменения
@@ -315,6 +316,7 @@ Generate → Compare → Save WAV + SVG
  | `src/dataset/flag-residue.ts`    | Флажит кандидатов в остатки микса: стационарен (RMS половин < 1.6), выше 130 Гц, попадает на ноту ±60 центов; воспроизводит четырёх ручных подозреваемых BOg; решения — за прослушиванием минус-треков |
 | `src/dataset/blind-tournament.ts` | Чистый Q5-план: четыре candidate-сидов, deterministic balanced A/B без файлового состояния; русский README не раскрывает пути, хэши и ориентации |
 | `src/dataset/blind-tournament-run.ts` | Offline Q5-packager: до записи проверяет mono16 PCM, sampleRate/length и canonical patch/WAV четырёх candidates. `parseWav` использует те же Buffer, которые хэшируются и копируются. Строит sibling staging и атомарно публикует README/mapping/8 WAV; nonempty out не удаляет, stdout не раскрывает mapping. Реальный `water15-onset-discovery-blind` создан из четырёх automatic candidates и опубликован в UI восьмью completed jobs; HTTP проверил побайтовое совпадение 8/8 WAV. Mapping не открывался. Пользователь отклонил сравнение исходника с match как Q5 сервиса улучшения; голосование отозвано, пакет оставлен только для onset-диагностики |
+| `src/dataset/blind-tournament-publish.ts` | Восстанавливает восемь completed jobs, исходные WAV и standalone HTML из публичного `ui-publication.json` без Docker API и без чтения mapping. Проверяет все входы и конфликты до записи, сохраняет эквивалентные файлы при повторе, новые пишет через sibling temp и атомарный no-clobber link с откатом частичных outputs. Сохраняет безопасные diagnostic-имена вместо старых Q5-названий и помечает jobs `diagnosticOnly`, чтобы UI не показывал служебный ноль как suppression. Страница явно называет пакет onset-диагностикой, сообщает об отзыве Q5 и не просит выбирать лучший мэтчинг; качество и Q4/Q5 не выставляются |
 | `src/dataset/shared.ts`          | Общие хелперы dataset-утилит: терпимое чтение JSON, атомарная запись, `renderSamples`, `quantile`                                                                                                                                                                                                  |
 | `src/match-worker.ts`            | Обёртка worker-потока; принимает опциональный `CoordinateDescentConfig` для C4, завершает worker после `done`/`error`                                                                                                                                                                                                                                                     |
 | `src/optimizer-worker.ts`        | Реализация worker-потока: запускает optimize, генерирует WAV, визуализацию                                                                                                                                                                                                                          |

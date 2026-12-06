@@ -280,8 +280,16 @@ function JobDetail({
       </div>
 
       <div className={styles.suppressionValue}>
-        {currentSup.toFixed(2)}%
+        {job?.params.diagnosticOnly
+          ? 'Diagnostic audio'
+          : `${currentSup.toFixed(2)}%`}
       </div>
+
+      {job?.params.diagnosticOnly && (
+        <div className={styles.detailMeta}>
+          Suppression не измерялся; вердикт качества не выставляется.
+        </div>
+      )}
 
       {job?.status === 'completed' &&
         job.globalSuppressionPercent != null && (
@@ -303,9 +311,11 @@ function JobDetail({
       {job?.status === 'completed' && !audioUrl && (
         <div className={styles.resultActions}>
           <Button onClick={handleDownloadResult}>Download WAV</Button>
-          <Button onClick={handleDownloadParams}>
-            Download JSON
-          </Button>
+          {job.synthConfig && (
+            <Button onClick={handleDownloadParams}>
+              Download JSON
+            </Button>
+          )}
           {job.synthConfig && (
             <Button variant="secondary" onClick={handleVisualize}>
               Visualize frequency envelopes
@@ -321,9 +331,11 @@ function JobDetail({
             downloadName={`${downloadBase}_matched.wav`}
           />
           <div className={styles.resultActions}>
-            <Button onClick={handleDownloadParams}>
-              Download JSON
-            </Button>
+            {job?.synthConfig && (
+              <Button onClick={handleDownloadParams}>
+                Download JSON
+              </Button>
+            )}
             {job?.status === 'completed' && job.synthConfig && (
               <Button variant="secondary" onClick={handleVisualize}>
                 Visualize frequency envelopes
@@ -382,9 +394,15 @@ function JobListCard({
         {job.params.maxIterations}
       </div>
       <div className={styles.jobSuppression}>
-        Suppression: {job.suppressionPercent.toFixed(2)}%
-        {job.globalSuppressionPercent != null &&
-          ` (global: ${job.globalSuppressionPercent.toFixed(2)}%)`}
+        {job.params.diagnosticOnly ? (
+          'Diagnostic audio — no quality verdict'
+        ) : (
+          <>
+            Suppression: {job.suppressionPercent.toFixed(2)}%
+            {job.globalSuppressionPercent != null &&
+              ` (global: ${job.globalSuppressionPercent.toFixed(2)}%)`}
+          </>
+        )}
       </div>
       <div className={styles.jobTime}>
         {formatTime(job.createdAt)}

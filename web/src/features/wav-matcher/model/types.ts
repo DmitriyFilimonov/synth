@@ -56,6 +56,7 @@ export interface JobEntry {
   params: {
     numOscillators: number;
     maxIterations: number;
+    diagnosticOnly?: boolean;
   };
   suppressionPercent: number;
   /** Честный глобальный suppression финального WAV (может отсутствовать у старых job) */
@@ -77,6 +78,7 @@ export interface JobListEntry {
   params: {
     numOscillators: number;
     maxIterations: number;
+    diagnosticOnly?: boolean;
   };
   createdAt: string;
   updatedAt: string;

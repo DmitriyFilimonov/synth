@@ -30,6 +30,8 @@ export interface JobRecord {
   params: {
     numOscillators: number;
     maxIterations: number;
+    /** Только диагностический WAV: не показывать служебный suppression. */
+    diagnosticOnly?: boolean;
     stepGrowthAdd?: number;
     stepDecayFactor?: number;
     /** Множитель веса окон метрики в первые 10 мс. `1` — без усиления. */
