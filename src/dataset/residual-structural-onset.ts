@@ -39,7 +39,12 @@ import { structuralShapeFromDescription } from './structural-onset-replay';
 import { structuralAtomShapeKey } from './structural-atom';
 import type { ResidualStructuralWorkCategory } from './residual-structural-proposer';
 
-/** Observer общего ledger residual proposer. */
+/**
+ * Получает работу automatic onset search в общем ledger residual proposer.
+ *
+ * @param category - Общая категория residual proposer
+ * @param count - Число N-проходов или scalar events в этой категории
+ */
 export type StructuralOnsetWorkObserver = (
   category: ResidualStructuralWorkCategory,
   count: number,
@@ -50,7 +55,10 @@ export type StructuralOnsetWorkEstimate = Partial<
   Record<ResidualStructuralWorkCategory, number>
 >;
 
-/** Bounded raw-navigation; exact native evaluator использует полный solver. */
+/**
+ * Ограничивает raw-навигацию неизменяемым профилем 24/6/4/12/2.
+ * Exact native evaluator продолжает использовать полный solver.
+ */
 export const STRUCTURAL_ONSET_NAVIGATION_PROFILE: BoundedQuadratureProfile =
   Object.freeze({
     gridSize1D: 24,
@@ -123,7 +131,17 @@ function reportDictionaryWork(
   };
 }
 
-/** Переводит scan ledger в общие категории для actual и static estimate. */
+/**
+ * Переводит scan ledger в общие категории работы residual proposer.
+ *
+ * @param ledger - Фактические счётчики или conservative static estimate
+ * @param sampleCount - Число отсчётов в одном N-проходе
+ * @param emit - Получатель общей категории и её стоимости
+ * @returns Ничего не возвращает; передаёт все списания в `emit`
+ * @remarks Умножает только N-проходы на `sampleCount`; scalar probes и
+ *   bounded fit сохраняют свои единицы. Actual и estimate вызывают этот
+ *   общий перевод, поэтому не расходятся в наборе категорий.
+ */
 function chargeScanLedger(
   ledger: AtomOnsetScanWorkLedger,
   sampleCount: number,
@@ -337,7 +355,15 @@ function pairCandidates(
   return pairs.slice(0, 8);
 }
 
-/** Превращает fitted candidate в независимые native slots/shapes. */
+/**
+ * Превращает fitted candidate в независимые native slots и shapes.
+ *
+ * @param candidate - Подобранные slots и атомы одного K1/K2 candidate
+ * @returns Native proposal с автоматическим provenance
+ * @remarks Помечает результат `origin='pursuit-onset'`, чтобы audit отличал
+ *   automatic discovery от replay и injections. Origin не меняет candidate
+ *   identity.
+ */
 function nativeProposal(
   candidate: FittedAtomCandidate,
 ): NativeStructuralProposal {
@@ -426,6 +452,8 @@ function proposeK1(
  * @param observer - Общий measured ledger session
  * @returns До 6 K1 и 32 K2 proposals без injected answers
  * @throws Error при превышении квоты или невалидной native-форме
+ * @remarks Каждый delayed candidate сопровождает собственный all-zero
+ *   control. Все proposals получают `origin='pursuit-onset'`.
  */
 export function proposeResidualStructuralOnset(
   input: StructuralOnsetInput,
@@ -467,6 +495,12 @@ export function proposeResidualStructuralOnset(
 /**
  * Оценивает automatic expansion по максимуму 16 descriptions на slot set.
  * Функция не читает residual и не вызывает FFT, fit или renderer.
+ *
+ * @param input - Patch и target, полезная зона и пределы onset grid
+ * @returns Верхний предел работы по общим категориям residual proposer
+ * @throws Error при невалидных размерах или переполнении safe integer
+ * @remarks Использует тот же `chargeScanLedger`, что и measured search,
+ *   поэтому static bound покрывает каждую фактическую категорию.
  */
 export function estimateResidualStructuralOnset(
   input: StructuralOnsetEstimateInput,

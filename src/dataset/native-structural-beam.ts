@@ -109,7 +109,11 @@ export interface NativeStructuralParent extends NativeStructuralState {
   candidateKey: string | null;
 }
 
-/** Происхождение proposal для post-hoc audit; в candidate key не входит. */
+/**
+ * Помечает, как proposer построил candidate: legacy FFT, automatic onset
+ * discovery или known-answer injection. Поле служит только post-hoc audit
+ * и не участвует в candidate key, ordering, solver или PCM.
+ */
 export type NativeStructuralProposalOrigin =
   'legacy-fft' | 'pursuit-onset' | 'injected';
 
@@ -121,7 +125,10 @@ export type NativeStructuralProposalOrigin =
 export interface NativeStructuralProposal {
   slots: readonly number[];
   shapes: readonly StructuralAtomShape[];
-  /** Optional provenance; старые stateless proposals сохраняют undefined. */
+  /**
+   * Сохраняет источник proposal в full и compact history. Старые stateless
+   * proposals могут не задавать поле; native тогда сохраняет `undefined`.
+   */
   origin?: NativeStructuralProposalOrigin;
 }
 
@@ -780,7 +787,18 @@ function prepareNativeStructuralRoot(arg: {
   };
 }
 
-/** Клонирует proposal и проверяет slots/формы до любого dense или PCM render. */
+/**
+ * Клонирует proposal и проверяет slots и формы до dense или PCM render.
+ *
+ * @param proposal - Исходные slots, shapes и optional provenance
+ * @param parent - Canonical parent, от которого строится candidate key
+ * @param context - Подготовленные target и численные пределы evaluator
+ * @returns Generic beam candidate с conservative evaluator work estimate
+ * @throws Error если origin, dimensions, slots или atom shapes невалидны
+ * @remarks Копирует заданный origin в candidate value и history, но не
+ *   добавляет его в key или order token. Поэтому provenance не меняет
+ *   dedup, ordering, число solver calls или PCM.
+ */
 function prepareNativeStructuralProposal(
   proposal: NativeStructuralProposal,
   parent: NativeStructuralNode,

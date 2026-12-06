@@ -26,6 +26,7 @@ const USAGE =
 const MAX_ONSET_SAMPLES = 17640;
 const COARSE_STEP_SAMPLES = 44;
 
+/** Параметры automatic discovery; численные пределы поиска фиксированы. */
 export interface StructuralOnsetDiscoveryCliOptions {
   dataset: string;
   slug: string;
@@ -52,7 +53,13 @@ function parseNumber(value: string, label: string): number {
   return Number(value);
 }
 
-/** Разбирает CLI; numerical search limits остаются фиксированными. */
+/**
+ * Разбирает CLI; numerical search limits остаются фиксированными.
+ *
+ * @param args - Аргументы командной строки без имени исполняемого модуля
+ * @returns Абсолютные пути, четыре уникальных сида, W и beam width
+ * @throws Error если аргумент неизвестен, неполон или невалиден
+ */
 export function parseStructuralOnsetDiscoveryArgs(
   args: string[],
 ): StructuralOnsetDiscoveryCliOptions {
@@ -127,6 +134,13 @@ export function parseStructuralOnsetDiscoveryArgs(
 /**
  * Проверяет expansion и все 6+32 evaluator calls против одного W.
  * Функция не читает PCM-значения и не запускает solver.
+ *
+ * @param arg - Фактический patch, target, phase model, usefulEnd и W;
+ *   optional onset limits позволяют повторить нестандартную сетку
+ * @returns Раздельные expansion/evaluator bounds, общий bound и verdict
+ * @throws Error если W, размеры или профиль static estimators невалидны
+ * @remarks Использует только структуру patch и длину target. Поэтому runner
+ *   может повторно вызвать проверку на loaded входах до дорогого solver.
  */
 export function structuralOnsetBudgetCertificate(arg: {
   patch: ArgCreateSynth;
@@ -303,7 +317,16 @@ function readHistory(path: string): unknown {
     : [];
 }
 
-/** Запускает automatic screening и записывает дополнительный gate. */
+/**
+ * Запускает automatic screening и записывает дополнительный gate.
+ *
+ * @returns Promise, который завершается после записи protocol
+ * @throws Error при невалидных входах, недостаточном W или сбое runner
+ * @remarks Сначала считает preflight certificates по run inputs. Перед
+ *   solver повторно проверяет W по loaded patch/target каждой factory и
+ *   сохраняет оба набора certificates. Discovery audit получает identity
+ *   из canonical `savedCandidate`, поэтому unchanged не наследует proposed.
+ */
 async function main(): Promise<void> {
   const cli = parseStructuralOnsetDiscoveryArgs(
     process.argv.slice(2),

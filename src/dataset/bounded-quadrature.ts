@@ -24,7 +24,12 @@ export type BoundedQuadratureWorkEvent =
   | { kind: 'refinement-probe'; dimension: number }
   | { kind: 'refinement-seed'; dimension: number };
 
-/** Opt-in наблюдатель; его отсутствие не меняет ход решения. */
+/**
+ * Получает события bounded solver без доступа к численным кандидатам.
+ * Отсутствие observer сохраняет прежний численный путь.
+ *
+ * @param event - Вызов solve, linear solve, state, grid или refinement probe
+ */
 export type BoundedQuadratureObserver = (
   event: BoundedQuadratureWorkEvent,
 ) => void;
@@ -72,7 +77,10 @@ export interface BoundedQuadratureProfile {
   readonly maxSeeds: number;
 }
 
-/** Полный solver, который используют старый oracle и native evaluator. */
+/**
+ * Сохраняет неизменяемый полный профиль старого oracle и native evaluator.
+ * `Object.freeze` не даёт одному поиску молча изменить solver других ветвей.
+ */
 export const DEFAULT_BOUNDED_QUADRATURE_PROFILE: BoundedQuadratureProfile =
   Object.freeze({
     gridSize1D: GRID_SIZE_1D,
@@ -82,7 +90,13 @@ export const DEFAULT_BOUNDED_QUADRATURE_PROFILE: BoundedQuadratureProfile =
     maxSeeds: MAX_SEEDS,
   });
 
-/** Проверяет и копирует profile до численной работы. */
+/**
+ * Проверяет и копирует profile до численной работы.
+ *
+ * @param profile - Optional пределы grid, refinement и числа seeds
+ * @returns Независимую копию profile либо копию полного default
+ * @throws Error если любое поле выходит за допустимый целый диапазон
+ */
 function resolveProfile(
   profile?: BoundedQuadratureProfile,
 ): BoundedQuadratureProfile {
@@ -141,7 +155,11 @@ function boundedWorkTotal(
   );
 }
 
-/** Создаёт независимый нулевой ledger bounded solver. */
+/**
+ * Создаёт независимый нулевой ledger bounded solver.
+ *
+ * @returns Ledger с нулевыми вызовами, charges и общим total
+ */
 export function createBoundedQuadratureWorkLedger(): BoundedQuadratureWorkLedger {
   return {
     solverCalls: 0,
@@ -163,6 +181,9 @@ export function createBoundedQuadratureWorkLedger(): BoundedQuadratureWorkLedger
  * Создаёт observer, который заполняет переданный ledger при каждом событии.
  * Числа попыток точные; matrix/scalar charges консервативно ограничивают
  * работу соответствующего вызова. Никакого глобального состояния нет.
+ *
+ * @param ledger - Независимый накопитель фактических вызовов и charges
+ * @returns Callback для optional observer bounded solver
  */
 export function createBoundedQuadratureObserver(
   ledger: BoundedQuadratureWorkLedger,
@@ -198,9 +219,15 @@ export function createBoundedQuadratureObserver(
 
 /**
  * Заранее ограничивает всю работу одного валидного K1/K2 bounded solve.
- * Bound предполагает, что свободное решение не прошло границы, каждая
- * grid-точка допустима и каждая boundary state получила четыре refinement
- * seeds. Поэтому ранние `null` и отклонённые кандидаты только уменьшают actual.
+ *
+ * @param atomCount - Число атомов: 1 или 2
+ * @param profile - Optional пределы grid, refinement и числа seeds
+ * @returns Ledger с conservative charges одного worst-case solve
+ * @throws Error если atomCount или profile невалиден
+ * @remarks Bound предполагает, что свободное решение не прошло границы,
+ *   каждая grid-точка допустима и каждая boundary state получила
+ *   `profile.maxSeeds` стартов refinement. Ранние `null` и отклонённые
+ *   кандидаты только уменьшают фактическую работу.
  */
 export function estimateBoundedQuadratureWork(
   atomCount: number,
@@ -681,6 +708,7 @@ function boundaryStates(atomCount: number): BoundState[][] {
  * @param profile - Optional пределы boundary search; default сохраняет legacy
  * @returns Подобранные квадратуры либо `null`, если вход невалиден,
  *   полный базис вырожден или допустимый кандидат не найден
+ * @throws Error если solver profile невалиден
  * @remarks Сначала проверяет свободное решение. Если оно нарушает
  *   границы, перебирает все активные наборы free/min/max, заново решает
  *   свободные коэффициенты и численно оптимизирует фазы границ. Лучший

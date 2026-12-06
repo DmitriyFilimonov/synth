@@ -46,7 +46,13 @@ export type PursuitDictionaryWorkCategory =
   | 'sweepSearch'
   | 'shortlist';
 
-/** Получатель измеренной работы; отсутствие observer сохраняет legacy-вызов. */
+/**
+ * Получает измеренную работу словаря без изменения его shortlist.
+ * Без observer словарь сохраняет прежний численный путь.
+ *
+ * @param category - Окно, FFT, peaks, waves, fit, sweep или shortlist
+ * @param count - Число операций в переданной категории
+ */
 export type PursuitDictionaryWorkObserver = (
   category: PursuitDictionaryWorkCategory,
   count: number,

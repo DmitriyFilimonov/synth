@@ -101,7 +101,11 @@ type ScanScalarCategory =
   | 'duplicateOnsetSkips'
   | 'shapeRefinementProbes';
 
-/** Создаёт независимый нулевой ledger одного или нескольких scan-вызовов. */
+/**
+ * Создаёт независимый нулевой ledger одного или нескольких scan-вызовов.
+ *
+ * @returns Ledger с нулевыми N-проходами, scalar events и bounded fit
+ */
 export function createAtomOnsetScanWorkLedger(): AtomOnsetScanWorkLedger {
   return {
     zeroBasisRenders: 0,
@@ -186,7 +190,12 @@ function candidateRss(arg: {
 
 /**
  * Подгоняет уже построенные K1/K2 базисы и вычисляет их полный raw RSS.
- * Observer измеряет bounded solver, но не влияет на возвращаемые fits.
+ *
+ * @param arg - Базисы, slots, target, rawWithout и optional solver profile
+ * @returns Fitted candidate либо `null` при вырожденном базисе или
+ *   нечисленном RSS
+ * @throws Error если solver profile невалиден
+ * @remarks Observer измеряет bounded solver, но не влияет на fits.
  */
 export function fitAtomCandidate(arg: {
   mode: 'K1' | 'K2';
@@ -227,7 +236,11 @@ export function fitAtomCandidate(arg: {
 
 /**
  * Сравнивает candidates по raw RSS; при равенстве выигрывает меньший onset.
- * Допуск `1e-15` и порядок сравнения совпадают с legacy oracle.
+ *
+ * @param candidate - Новый fitted candidate либо `null`
+ * @param best - Текущий лучший candidate либо `null`
+ * @returns `true`, если candidate заменяет best
+ * @remarks Допуск `1e-15` и порядок сравнения совпадают с legacy oracle.
  */
 export function isBetterRawAtomCandidate(
   candidate: FittedAtomCandidate | null,
@@ -301,6 +314,8 @@ function scanBoundedObserver(
  *
  * @param arg - Полные атомы, target, rawWithout и независимый ledger
  * @returns Непрерывный fitted candidate либо null при вырожденном базисе
+ * @throws Error если mode не соответствует числу атомов или profile
+ *   невалиден
  * @remarks K1 строит три Gram-прохода и два RHS, K2 — десять и четыре.
  *   Observer не меняет коэффициенты; RSS оплачивается только при valid fit.
  */
@@ -570,8 +585,10 @@ function delayedEnvelopeDescriptions(
  * @returns Delayed candidate с envelope/frequency/onset refinement и zero той
  *   же формы; без delayed candidate возвращает исходный scan
  * @remarks Stationary формы перебирают собственный window bank на позднем
- *   onset, sweep сохраняет trajectory ratio. Частота уточняется пятью шагами,
- *   затем проверяются соседние ±1/2/4 отсчёта. Каждый fit и basis измеряется.
+ *   onset, sweep сохраняет trajectory ratio. Частота уточняется пятью шагами.
+ *   Затем проверяет положительные соседние onset на 1, 2 или 4 отсчёта
+ *   в обе стороны; пропущенные неположительные значения не списывают
+ *   `refinedOnsetProbes`. Каждый выполненный fit и basis измеряется.
  */
 export function refineScannedAtomShape(arg: {
   description: AtomDescription;
@@ -713,7 +730,15 @@ export function refineScannedAtomShape(arg: {
   };
 }
 
-/** Возвращает conservative bound delayed shape refinement без PCM. */
+/**
+ * Возвращает conservative bound delayed shape refinement без чтения PCM.
+ *
+ * @param arg - Optional форма, размеры PCM, предел onset и solver profile
+ * @returns Ledger с верхним пределом basis, fits, probes и bounded solve
+ * @throws Error если solver profile невалиден
+ * @remarks Без description учитывает полный envelope bank; с description
+ *   использует фактическое число доступных stationary-вариантов.
+ */
 export function estimateAtomShapeRefinementWork(arg: {
   description?: AtomDescription;
   sampleCount: number;
@@ -786,7 +811,9 @@ function addScaledBoundedEstimate(
  *
  * @param atomCount - Число атомов и пар квадратур
  * @param sampleCount - Длина target/rawWithout
+ * @param profile - Optional пределы boundary search
  * @returns Ledger с worst-case bounded solve и RSS даже для degenerate fit
+ * @throws Error если sampleCount или solver profile невалиден
  */
 export function estimateMeasuredAtomCandidateFitWork(
   atomCount: 1 | 2,
@@ -824,6 +851,10 @@ export function estimateMeasuredAtomCandidateFitWork(
  * Функция не рендерит PCM, не вызывает fit и не принимает mutable ledger.
  * Каждый fit получает полный worst-case bounded search, а RSS считается даже
  * для потенциально вырожденных кандидатов, поэтому actual не превышает bound.
+ *
+ * @param arg - Размер PCM, полезная зона, onset grid и solver profile
+ * @returns Ledger с верхними пределами всех N-проходов и scalar events
+ * @throws Error если размеры, onset grid или solver profile невалидны
  */
 export function estimateAtomOnsetScanWork(arg: {
   sampleCount: number;

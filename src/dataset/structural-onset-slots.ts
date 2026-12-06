@@ -21,7 +21,11 @@ export interface StructuralOnsetSlotSets {
   k2: StructuralOnsetSlotChoice[];
 }
 
-/** Получатель фактических N-pass и scalar-операций slot ranking. */
+/**
+ * Получает фактические N-проходы и scalar-операции slot ranking.
+ *
+ * @param count - Число посещённых отсчётов или comparator-операций
+ */
 export type StructuralOnsetSlotWorkObserver = (count: number) => void;
 
 interface PreparedSingle extends StructuralOnsetSlotChoice {

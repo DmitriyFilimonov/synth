@@ -21,12 +21,14 @@ interface DiscoveryHistoryEntry {
 export interface StructuralOnsetDiscoveryBranchInput {
   branch: 'beam' | 'width1';
   history: unknown;
+  /** Key фактически сохранённого candidate; `null` при source fallback. */
   savedCandidateKey: string | null;
 }
 
 /** Вход четырёх сидов и заранее вычисленного общего gate. */
 export interface StructuralOnsetDiscoveryAuditInput {
   baseGatePass: boolean;
+  /** Дополнительный внешний признак; не заменяет origin в history. */
   automaticCandidates: boolean;
   runs: Array<{
     seed: number;
@@ -141,7 +143,14 @@ function shape(value: unknown, label: string): StructuralAtomShape {
   return parsed;
 }
 
-/** Читает и проверяет один K1/K2 history entry. */
+/**
+ * Читает K1/K2 entry и отдельно сохраняет его optional provenance.
+ *
+ * @param value - Непроверенный элемент compact history
+ * @param label - Путь элемента для сообщений об ошибке
+ * @returns Типизированные key, depth, origin, slots и полные atom shapes
+ * @throws Error если структура, groupSize, slots, origin или shapes невалидны
+ */
 function historyEntry(
   value: unknown,
   label: string,
@@ -211,10 +220,12 @@ function addReason(reasons: string[], reason: string): void {
 /**
  * Проверяет одну history на лимиты, paired zero и сохранённый delayed winner.
  *
- * @param input - Compact JSON history и candidateKey сохранённого proposed/saved
+ * @param input - Compact JSON history и key фактически сохранённого candidate
  * @returns Сводку и все обнаруженные причины отказа
  * @remarks Повреждённый JSON становится FAIL, а не исключением после завершения
- *   дорогого прогона. Несколько delayed candidates могут делить один paired zero.
+ *   дорогого прогона. Несколько delayed candidates могут делить один paired
+ *   zero. Каждый entry обязан иметь `origin='pursuit-onset'`; saved winner
+ *   также ищется по canonical `savedCandidateKey`, не по proposed key.
  */
 export function auditStructuralOnsetDiscoveryBranch(
   input: StructuralOnsetDiscoveryBranchInput,
@@ -314,6 +325,9 @@ export function auditStructuralOnsetDiscoveryBranch(
  * @param input - Прежний metric gate, признак automatic и histories ветвей
  * @returns PASS только при четырёх валидных парах histories и минимум трёх
  *   saved beam с положительным automatic onset
+ * @remarks Внешний `automaticCandidates` не заменяет provenance: audit
+ *   отдельно требует `origin='pursuit-onset'` у каждого proposal и saved
+ *   winner. Поэтому replay, injections и missing origin дают FAIL.
  */
 export function auditStructuralOnsetDiscovery(
   input: StructuralOnsetDiscoveryAuditInput,

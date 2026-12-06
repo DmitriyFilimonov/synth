@@ -1,9 +1,10 @@
 /**
  * Residual-driven proposer для native structural beam.
  *
- * Модуль сам выполняет и измеряет subtraction, Hann/FFT, выбор пиков,
- * построение полных форм и leave-one-out slot ranking. Он не использует
- * `buildPursuitDictionary`: его localEvaluations не описывают всю работу.
+ * Legacy-стратегия сама выполняет и измеряет subtraction, Hann/FFT, выбор
+ * пиков, построение полных форм и leave-one-out slot ranking. Стратегия
+ * `pursuit-onset` делегирует dictionary и onset scan отдельным модулям,
+ * затем складывает их работу в тот же ledger.
  * Единица W равна одному посещённому отсчёту, FFT-bit/reversal/butterfly,
  * спектральному бину, shape-попытке или slot-сравнению. Dense-операций и
  * wall clock здесь нет. Модуль работает только с synthetic known-answer
@@ -304,7 +305,11 @@ export const DEFAULT_RESIDUAL_STRUCTURAL_SHAPE_VARIANTS: readonly ResidualStruct
     },
   ];
 
-/** Создаёт независимый нулевой ledger всех стратегий. */
+/**
+ * Создаёт независимый нулевой ledger всех стратегий.
+ *
+ * @returns Ledger с нулевыми значениями всех опубликованных категорий
+ */
 export function createEmptyResidualStructuralWork(): ResidualStructuralWorkBreakdown {
   return {
     residual: 0,
@@ -1050,7 +1055,17 @@ function proposalSlotError(
   return null;
 }
 
-/** Проверяет, измеряет, дедуплицирует и копирует один proposal. */
+/**
+ * Проверяет, измеряет, дедуплицирует и копирует один proposal.
+ *
+ * @param arg - Parent, исходный proposal, признак injection, dedup/output
+ *   и рабочий ledger
+ * @returns Ничего не возвращает; добавляет уникальный proposal в output
+ * @throws Error если injected proposal невалиден или ledger переполняется
+ * @remarks Записывает origin по фактическому входному пути: `injected` для
+ *   known-answer и `legacy-fft` для найденных FFT-кандидатов. Автоматические
+ *   невалидные proposals пропускает, а injected отклоняет.
+ */
 function registerProposal(arg: {
   parent: NativeStructuralParent;
   proposal: NativeStructuralProposal;
@@ -1264,7 +1279,17 @@ function accumulateWork(
   }
 }
 
-/** Выполняет прежний FFT/slot/proposal путь без смены численного порядка. */
+/**
+ * Выполняет прежний FFT/slot/proposal путь без смены численного порядка.
+ *
+ * @param arg - Canonical parent, normalized options, residual, useful zone,
+ *   рабочий ledger и накопители dedup/output
+ * @returns Ничего не возвращает; добавляет proposals в `arg.output`
+ * @throws Error при невалидной форме, slot или переполнении ledger
+ * @remarks Строит окна и пики в прежнем порядке. Запускает slot ranking
+ *   только при наличии shape variants и хотя бы одного пика. Общий caller
+ *   заранее создал residual и после возврата применит estimate guard.
+ */
 function proposeLegacyResidualStructural(arg: {
   parent: NativeStructuralParent;
   options: NormalizedOptions;
@@ -1310,7 +1335,18 @@ function proposeLegacyResidualStructural(arg: {
   }
 }
 
-/** Завершает обе стратегии общим ledger snapshot и estimate guard. */
+/**
+ * Завершает обе стратегии общим ledger snapshot и estimate guard.
+ *
+ * @param arg - Ключ parent, накопленный и текущий ledger, conservative
+ *   estimate и proposals текущего вызова
+ * @returns Те же candidates и фактический cost текущего expansion
+ * @throws Error если cost отрицателен, не является конечным, превышает
+ *   estimate либо накопленный ledger переполняется
+ * @remarks Сначала добавляет текущий ledger в session totals, затем
+ *   проверяет cost. Этот порядок сохраняет прежнее поведение при ошибке.
+ *   Функция не повторяет поиск и не меняет proposals.
+ */
 function finishResidualProposal(arg: {
   parentKey: string;
   totals: ResidualStructuralWorkBreakdown;
@@ -1347,6 +1383,8 @@ function finishResidualProposal(arg: {
  *   Две sessions не делят target buffers, counters или candidates.
  *   Функция копирует и проверяет options один раз при создании session,
  *   как native root preparation, и не включает эту работу в W.
+ *   Legacy FFT и injections помечают proposals своим `origin`; automatic
+ *   `pursuit-onset` запрещает injections и получает origin от onset core.
  */
 export function createResidualStructuralProposerSession(
   options: ResidualStructuralProposerOptions,

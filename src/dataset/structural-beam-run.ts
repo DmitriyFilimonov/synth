@@ -118,11 +118,13 @@ export interface StructuralBeamRunDependencies {
    * Настраивает known-answer proposer для текущего сида.
    *
    * @param options - Базовые настройки automatic residual proposer
-   * @param context - Текущий сид; hook может выбрать per-seed injections
+   * @param context - Сид и фактически загруженные patch, target PCM и
+   *   usefulZone, с которыми runner запускает обе ветви
    * @returns Настройки proposer для обеих ветвей этого сида
-   * @remarks Runner вызывает hook до запуска beam и width 1, затем
-   *   восстанавливает target, sampleRate, phaseModel и maxGroupSize.
-   *   Каждая ветвь получает независимую session.
+   * @remarks Runner вызывает hook до запуска beam и width 1. Hook может
+   *   повторно проверить budget по loaded patch/target, а не по отдельному
+   *   preflight-входу. Затем runner восстанавливает target, sampleRate,
+   *   phaseModel и maxGroupSize. Каждая ветвь получает независимую session.
    */
   configureProposer?: (
     options: ResidualStructuralProposerOptions,
@@ -221,9 +223,15 @@ export interface StructuralBeamPathEntry {
   metrics: RefitMetrics;
 }
 
-/** Identity фактически сохранённого candidate после canonical finalization. */
+/**
+ * Определяет candidate, который прошёл canonical guard и сохранён в WAV.
+ * Не путать с `proposed`: последний может проиграть finalization guard и
+ * остаться только диагностическим артефактом.
+ */
 export interface StructuralBeamSavedCandidate {
+  /** Candidate key узла `bestAny` ветви со статусом `refined`. */
   candidateKey: string;
+  /** Источник proposal либо `null` для старого stateless proposer. */
   origin: NativeStructuralProposalOrigin | null;
 }
 
@@ -243,7 +251,11 @@ export interface StructuralBeamBranchReport {
   baseline: StructuralBeamMeasurement;
   proposed: StructuralBeamProposedReport | null;
   saved: StructuralBeamMeasurement;
-  /** Null при source fallback, даже если proposed был сильным delayed. */
+  /**
+   * Хранит identity только фактически сохранённого refined candidate.
+   * При source fallback и статусе `unchanged` равен `null`, даже если
+   * сильный delayed proposed остался в отчёте отдельно.
+   */
   savedCandidate: StructuralBeamSavedCandidate | null;
   work: StructuralBeamWorkReport;
   proposer: ResidualStructuralProposerSnapshot;
@@ -1266,7 +1278,16 @@ function nativeAudit(
   };
 }
 
-/** Сохраняет branch patch/WAV/history/audit/checkpoint и возвращает report. */
+/**
+ * Сохраняет branch patch, WAV, history, audit и checkpoint.
+ *
+ * @param arg - Проверенные входы сида, результаты execution и baseline
+ * @returns Публичный branch report с заново измеренными canonical метриками
+ * @throws Error при canonical mismatch или сбое записи артефактов
+ * @remarks Разделяет лучший proposed и фактически сохранённый candidate.
+ *   `savedCandidate` берёт key и origin из `bestAny` только при статусе
+ *   `refined`; unchanged и source fallback получают `null`.
+ */
 async function saveBranch(arg: {
   options: StructuralBeamCliOptions;
   seed: number;
@@ -1529,10 +1550,13 @@ function assignProposerSnapshots(
 /**
  * Создаёт measured proposer factory для одного сида.
  *
- * @param arg - Входной сигнал, настройки runner, сид и журнал вызовов
+ * @param arg - Loaded patch/target, настройки runner, сид и журнал вызовов
  * @returns Factory, которая создаёт независимые sessions для обеих ветвей
- * @remarks `configureProposer` получает текущий сид при создании factory.
- *   После hook runner восстанавливает защищённые поля proposer.
+ * @throws Error если `configureProposer` отклоняет loaded вход
+ * @remarks `configureProposer` получает тот же проверенный patch и target,
+ *   что native runner, а также копию loaded usefulZone. После hook runner
+ *   восстанавливает защищённые поля proposer, поэтому hook не может
+ *   подменить target, sampleRate, phaseModel или maxGroupSize.
  */
 function createCapturedFactory(arg: {
   patch: ArgCreateSynth;
