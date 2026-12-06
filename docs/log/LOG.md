@@ -18,6 +18,8 @@ Real `structural-onset-discovery-bog-v1` запущен на `5d9559c` (JSDoc-on
 
 Отложенный water_15 тоже прошёл static preflight 4/4 без solver: 19895 отсчётов, usefulEnd 12012, expansion 10057911908 W, evaluator 1369014740 W, итог 11426926648 против 20000000000. Target остаётся ранее доказанным WAV с SHA-256 `88ee0812f2d4b8adca0caa3f330daac9841d368158e1bf25c2ea438e6e239037`; протокол лежит в `datasets/structural-onset-discovery-water15-v1-preflight.json`. Blind mapping не открывался. Это готовность к holdout-запуску после BOg, а не результат качества.
 
+Для будущего Q5 добавлены `blind-tournament.ts` и `blind-tournament-run.ts`: они проверяют canonical patch/WAV четырёх кандидатов, строят сбалансированный deterministic A/B-план, копируют WAV байты и публикуют пакет через sibling staging. README и stdout не раскрывают mapping. Ревизия нашла двойное чтение WAV; общий `parseWav(Buffer)` теперь разбирает те же байты, которые хэшируются и копируются. После regression на смену файла набор прошёл 7/7. Реальный пакет ещё не создавался, потому что automatic water-кандидатов нет.
+
 ## 2026-12-06: Native replay подтвердил поздние onset на BOg
 
 Анализ real audit объяснил, почему beamWidth 4 почти повторял width 1: scheduler сохранял близкие ветки одного slot/shape семейства, а automatic proposer задавал onset только в пределах 0, 3 и 11 отсчётов от начала окна. При этом сохранённые BOg400 candidates имели независимые onset 4607–9663 отсчёта и уже давали сильный результат. Я сделал root-only known-answer replay, чтобы проверить это семейство через текущий native joint-K solver до автоматизации поиска.
