@@ -88,3 +88,22 @@ Runner читает только `candidateSubdir='beam'` сохранённог
 пересчитывает global и проверяет savedCandidate в history.
 `analyze-residual.ts` сохраняет временной и частотный разбор остатка; оба
 инструмента лежат в репозитории, а не во временном каталоге.
+
+## Результаты real-контроля
+
+Оба прогона выполнены на ревизии `29a76ce` с W=20000000000 и неизменными
+gate. Water_15 завершился за 2:49.16: 4/4 improved, mean Δglobal
++0.537374 п.п., residual RMS reduction 10.313504%, base/discovery NO GO.
+Лучший global — 96.102188% на seed 4. BOg завершился за 2:48.36:
+4/4 improved, mean Δglobal +1.135977 п.п., residual RMS reduction
+6.540045%, base/discovery NO GO. По сидам global составил 83.635448,
+85.765875, 84.125217 и 83.374853%; лучший результат — seed 2. Beam и
+width 1 совпали на обоих таргетах.
+
+Независимый verifier перерендерил все 16 saved patch/WAV, точно повторил
+global и подтвердил quadrature/provenance. Ни один сид не достиг 98%.
+Средние приросты ниже 4.6 п.п., поэтому критерий остановки сработал:
+направление закрыто как основная ставка. Пороги и W после результатов
+не менялись. Канонические артефакты лежат в
+`datasets/carrier-modulation-water15-v1/` и
+`datasets/carrier-modulation-bog-v1/`.
