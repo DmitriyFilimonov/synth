@@ -14,7 +14,9 @@ import { renderForTarget, renderGroup } from './quadrature-refit';
 import {
   createResidualStructuralProposer,
   createResidualStructuralProposerSession,
+  createEmptyResidualStructuralWork,
   DEFAULT_RESIDUAL_STRUCTURAL_SHAPE_VARIANTS,
+  RESIDUAL_STRUCTURAL_WORK_CATEGORIES,
   type ResidualStructuralProposerOptions,
   type ResidualStructuralProposerSession,
   type ResidualStructuralProposerSnapshot,
@@ -164,11 +166,7 @@ function knownShape(index: number): StructuralAtomShape {
 function assertLedgerSum(
   snapshot: ResidualStructuralProposerSnapshot,
 ): void {
-  const categories: Exclude<
-    keyof ResidualStructuralWorkBreakdown,
-    'total'
-  >[] = ['residual', 'window', 'fft', 'peaks', 'shapes', 'slots'];
-  const sum = categories.reduce(
+  const sum = RESIDUAL_STRUCTURAL_WORK_CATEGORIES.reduce(
     (total, category) => total + snapshot.categories[category],
     0,
   );
@@ -314,6 +312,36 @@ test('option validation rejects invalid peak and group limits before analysis', 
   }
 });
 
+test('pursuit-onset options reject injections and invalid onset grids', () => {
+  const cases: [ResidualStructuralProposerOptions, RegExp][] = [
+    [
+      withOptions({ searchStrategy: 'invalid' as 'legacy-fft' }),
+      /search strategy/,
+    ],
+    [withOptions({ onsetMaxSamples: -1 }), /onsetMaxSamples/],
+    [withOptions({ onsetMaxSamples: 1.5 }), /onsetMaxSamples/],
+    [withOptions({ onsetMaxSamples: 22051 }), /onsetMaxSamples/],
+    [
+      withOptions({ onsetCoarseStepSamples: 0 }),
+      /onsetCoarseStepSamples/,
+    ],
+    [
+      withOptions({ onsetCoarseStepSamples: 22051 }),
+      /onsetCoarseStepSamples/,
+    ],
+    [
+      withOptions({
+        searchStrategy: 'pursuit-onset',
+        injectedCandidates: [{ slots: [0], shapes: [knownShape(0)] }],
+      }),
+      /requires empty injectedCandidates/,
+    ],
+  ];
+  for (const [options, message] of cases) {
+    assertOptionsFailBeforeSession(options, message);
+  }
+});
+
 test('option validation covers every structural shape variant field', () => {
   const cases: {
     field: string;
@@ -419,15 +447,7 @@ test('valid session setup performs no unreported proposer analysis', () => {
   assert.deepEqual(session.snapshot(), {
     calls: 0,
     cost: 0,
-    categories: {
-      residual: 0,
-      window: 0,
-      fft: 0,
-      peaks: 0,
-      shapes: 0,
-      slots: 0,
-      total: 0,
-    },
+    categories: createEmptyResidualStructuralWork(),
   });
 });
 

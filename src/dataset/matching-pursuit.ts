@@ -31,6 +31,8 @@ import {
 
 export type OscillatorGroup = ArgCreateSynth['oscillators'][number];
 export type SearchWindow = 'attack' | 'early' | 'full';
+/** Dictionary читает только конец полезной зоны, не RMS-маску метрики. */
+export type PursuitDictionaryZone = Pick<UsefulZone, 'end'>;
 
 /** Фактические категории работы общего pursuit-словаря. */
 export type PursuitDictionaryWorkCategory =
@@ -134,7 +136,7 @@ const MAX_EXACT_CANDIDATES = 16;
 /** Возвращает границы трёх окон поиска в отсчётах. */
 function searchWindows(
   sampleCount: number,
-  zone: UsefulZone,
+  zone: PursuitDictionaryZone,
 ): { name: SearchWindow; end: number; separationHz: number }[] {
   const last = Math.max(1, Math.min(sampleCount, zone.end));
   return [
@@ -254,7 +256,7 @@ function peaksInWindow(
 /** Ищет максимум 12 пиков остатка во всех трёх окнах. */
 function findResidualPeaks(
   residual: Float64Array,
-  zone: UsefulZone,
+  zone: PursuitDictionaryZone,
   work?: PursuitDictionaryWorkObserver,
 ): ResidualPeak[] {
   return searchWindows(residual.length, zone).flatMap((window) =>
@@ -472,7 +474,7 @@ function diverseStationaryShortlist(
 function rankStationaryAtoms(
   peaks: ResidualPeak[],
   residual: Float64Array,
-  zone: UsefulZone,
+  zone: PursuitDictionaryZone,
   diverse: boolean,
   work?: PursuitDictionaryWorkObserver,
 ): { atoms: AtomDescription[]; evaluations: number } {
@@ -632,7 +634,7 @@ function rankPeakSweep(
   peak: ResidualPeak,
   patch: ArgCreateSynth,
   residual: Float64Array,
-  zone: UsefulZone,
+  zone: PursuitDictionaryZone,
   phaseModel: PhaseModel,
   work?: PursuitDictionaryWorkObserver,
 ): { atom: AtomDescription | null; evaluations: number } {
@@ -691,7 +693,7 @@ function lowSweepAtoms(arg: {
   peaks: ResidualPeak[];
   patch: ArgCreateSynth;
   residual: Float64Array;
-  zone: UsefulZone;
+  zone: PursuitDictionaryZone;
   phaseModel: PhaseModel;
   work?: PursuitDictionaryWorkObserver;
 }): { atoms: AtomDescription[]; evaluations: number } {
@@ -789,6 +791,7 @@ export function estimatePursuitDictionaryWork(arg: {
   const fftSize = SEARCH_FFT_SIZE;
   const levels = Math.log2(fftSize);
   const bins = fftSize / 2;
+  const localPeakLimit = Math.ceil(bins / 2);
   const peakCount = 12;
   const stationaryAttempts = 112;
   const envelopeVariants = 28;
@@ -803,7 +806,8 @@ export function estimatePursuitDictionaryWork(arg: {
       fftSize * (2 * levels + 1) +
       (fftSize / 2) * levels +
       bins);
-  categories.peaks = 3 * (bins + bins * bins + 5 * bins);
+  categories.peaks =
+    3 * (bins + localPeakLimit * localPeakLimit + 5 * localPeakLimit);
   categories.waves = peakCount * 3 * end;
   categories.envelopes =
     envelopeVariants * 2 * end + sweepPeaks * sweepAttempts * 2 * end;
@@ -860,7 +864,7 @@ export interface PursuitDictionary {
 export function buildPursuitDictionary(arg: {
   patch: ArgCreateSynth;
   residual: Float64Array;
-  zone: UsefulZone;
+  zone: PursuitDictionaryZone;
   phaseModel: PhaseModel;
   diverseShortlist?: boolean;
   work?: PursuitDictionaryWorkObserver;

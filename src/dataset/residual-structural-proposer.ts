@@ -23,6 +23,10 @@ import type {
 } from './native-structural-beam';
 import { clonePatch, renderForTarget } from './quadrature-refit';
 import {
+  estimateResidualStructuralOnset,
+  proposeResidualStructuralOnset,
+} from './residual-structural-onset';
+import {
   structuralAtomShapeKey,
   type StructuralAtomShape,
 } from './structural-atom';
@@ -33,6 +37,10 @@ export interface ResidualStructuralWindow {
   start: number;
   end: number;
 }
+
+/** Стратегия automatic proposals; legacy-режим остаётся default. */
+export type ResidualStructuralSearchStrategy =
+  'legacy-fft' | 'pursuit-onset';
 
 /** Полуоткрытая полезная зона; пустая зона имеет `start === end`. */
 export interface ResidualStructuralUsefulZone {
@@ -70,6 +78,12 @@ export interface ResidualStructuralProposerOptions {
   target: ArrayLike<number>;
   sampleRate?: number;
   phaseModel?: PhaseModel;
+  /** Default `legacy-fft` полностью сохраняет прежние proposals. */
+  searchStrategy?: ResidualStructuralSearchStrategy;
+  /** Верхний предел absolute onset для `pursuit-onset`, по умолчанию 400 мс. */
+  onsetMaxSamples?: number;
+  /** Coarse-шаг onset до sample-by-sample refine, по умолчанию 44. */
+  onsetCoarseStepSamples?: number;
   usefulZone?: ResidualStructuralUsefulZone;
   windows?: readonly ResidualStructuralWindow[];
   minFrequency?: number;
@@ -100,7 +114,29 @@ export interface ResidualStructuralWorkBreakdown {
   shapes: number;
   /** Canonical LOO renders/metrics, ranking и проверка слотов proposals. */
   slots: number;
-  /** Сумма шести категорий выше. */
+  /** Рекуррентные sine/cosine pursuit-словаря. */
+  waves: number;
+  /** Построение и заполнение огибающих. */
+  envelopes: number;
+  /** Локальные Gram/RHS и scalar-оценки словаря. */
+  localFit: number;
+  /** Две квадратуры каждой sweep-пробы. */
+  sweepBasis: number;
+  /** Sweep template search, частоты и comparisons. */
+  sweepSearch: number;
+  /** Сортировки, dedup и разнообразный shortlist. */
+  shortlist: number;
+  /** Сдвиги sine/cosine для ненулевых onset. */
+  basisShift: number;
+  /** Residual/Gram/RHS/RSS проходы onset fits. */
+  onsetFit: number;
+  /** Bounded-fit states, solves, grid и refinement. */
+  fitScalar: number;
+  /** Книжная работа coarse onset grid. */
+  coarseOnset: number;
+  /** Sample-by-sample refine вокруг лучшего coarse onset. */
+  refinedOnset: number;
+  /** Сумма всех категорий выше. */
   total: number;
 }
 
@@ -157,15 +193,38 @@ export interface ResidualStructuralProposerSession extends NativeStructuralPropo
 export type ResidualStructuralProposerFactory =
   () => ResidualStructuralProposerSession;
 
-type WorkCategory = Exclude<
-  keyof ResidualStructuralWorkBreakdown,
-  'total'
->;
+/** Все категории, которые runner и snapshots обязаны суммировать. */
+export const RESIDUAL_STRUCTURAL_WORK_CATEGORIES = [
+  'residual',
+  'window',
+  'fft',
+  'peaks',
+  'shapes',
+  'slots',
+  'waves',
+  'envelopes',
+  'localFit',
+  'sweepBasis',
+  'sweepSearch',
+  'shortlist',
+  'basisShift',
+  'onsetFit',
+  'fitScalar',
+  'coarseOnset',
+  'refinedOnset',
+] as const;
+
+export type ResidualStructuralWorkCategory =
+  (typeof RESIDUAL_STRUCTURAL_WORK_CATEGORIES)[number];
+type WorkCategory = ResidualStructuralWorkCategory;
 
 interface NormalizedOptions {
   target: Int16Array;
   sampleRate: number;
   phaseModel: PhaseModel;
+  searchStrategy: ResidualStructuralSearchStrategy;
+  onsetMaxSamples: number;
+  onsetCoarseStepSamples: number;
   usefulZone: ResidualStructuralUsefulZone | null;
   windows: readonly ResidualStructuralWindow[] | null;
   minFrequency: number;
@@ -245,8 +304,8 @@ export const DEFAULT_RESIDUAL_STRUCTURAL_SHAPE_VARIANTS: readonly ResidualStruct
     },
   ];
 
-/** Создаёт пустой ledger без модульного состояния. */
-function emptyWork(): ResidualStructuralWorkBreakdown {
+/** Создаёт независимый нулевой ledger всех стратегий. */
+export function createEmptyResidualStructuralWork(): ResidualStructuralWorkBreakdown {
   return {
     residual: 0,
     window: 0,
@@ -254,6 +313,17 @@ function emptyWork(): ResidualStructuralWorkBreakdown {
     peaks: 0,
     shapes: 0,
     slots: 0,
+    waves: 0,
+    envelopes: 0,
+    localFit: 0,
+    sweepBasis: 0,
+    sweepSearch: 0,
+    shortlist: 0,
+    basisShift: 0,
+    onsetFit: 0,
+    fitScalar: 0,
+    coarseOnset: 0,
+    refinedOnset: 0,
     total: 0,
   };
 }
@@ -379,6 +449,36 @@ function normalizeOptions(
   if (phaseModel !== 'legacy' && phaseModel !== 'integral') {
     throw new Error('Invalid residual proposer phase model');
   }
+  const searchStrategy = options.searchStrategy ?? 'legacy-fft';
+  if (
+    searchStrategy !== 'legacy-fft' &&
+    searchStrategy !== 'pursuit-onset'
+  ) {
+    throw new Error('Invalid residual structural search strategy');
+  }
+  const onsetMaxSamples =
+    options.onsetMaxSamples ?? Math.round(0.4 * SAMPLE_RATE);
+  assertInteger(
+    onsetMaxSamples,
+    'onsetMaxSamples',
+    0,
+    Math.floor(0.5 * SAMPLE_RATE),
+  );
+  const onsetCoarseStepSamples = options.onsetCoarseStepSamples ?? 44;
+  assertInteger(
+    onsetCoarseStepSamples,
+    'onsetCoarseStepSamples',
+    1,
+    Math.floor(0.5 * SAMPLE_RATE),
+  );
+  if (
+    searchStrategy === 'pursuit-onset' &&
+    (options.injectedCandidates?.length ?? 0) > 0
+  ) {
+    throw new Error(
+      'pursuit-onset requires empty injectedCandidates',
+    );
+  }
   const targetValues = Array.from(options.target);
   if (targetValues.length === 0) {
     throw new Error('Residual proposer target must not be empty');
@@ -466,6 +566,9 @@ function normalizeOptions(
     target: Int16Array.from(targetValues),
     sampleRate,
     phaseModel,
+    searchStrategy,
+    onsetMaxSamples,
+    onsetCoarseStepSamples,
     usefulZone: usefulZone === undefined ? null : { ...usefulZone },
     windows:
       windows === undefined
@@ -1067,10 +1170,24 @@ function estimateExpansionWork(
     end: sampleCount,
   };
   const windows = prepareWindows(options, estimateZone);
-  const work = emptyWork();
+  const work = createEmptyResidualStructuralWork();
   addWork(work, 'residual', sampleCount);
   if (options.usefulZone === null) {
     addWork(work, 'window', sampleCount);
+  }
+  if (options.searchStrategy === 'pursuit-onset') {
+    const estimated = estimateResidualStructuralOnset({
+      parent,
+      target: options.target,
+      phaseModel: options.phaseModel,
+      usefulZone: estimateZone,
+      onsetMaxSamples: options.onsetMaxSamples,
+      onsetCoarseStepSamples: options.onsetCoarseStepSamples,
+    });
+    for (const category of RESIDUAL_STRUCTURAL_WORK_CATEGORIES) {
+      addWork(work, category, estimated[category] ?? 0);
+    }
+    return work.total;
   }
   for (const window of windows) {
     addWork(work, 'window', window.fftSize);
@@ -1141,15 +1258,7 @@ function accumulateWork(
   target: ResidualStructuralWorkBreakdown,
   added: ResidualStructuralWorkBreakdown,
 ): void {
-  const categories: WorkCategory[] = [
-    'residual',
-    'window',
-    'fft',
-    'peaks',
-    'shapes',
-    'slots',
-  ];
-  for (const category of categories) {
+  for (const category of RESIDUAL_STRUCTURAL_WORK_CATEGORIES) {
     addWork(target, category, added[category]);
   }
 }
@@ -1172,7 +1281,7 @@ export function createResidualStructuralProposerSession(
   options: ResidualStructuralProposerOptions,
 ): ResidualStructuralProposerSession {
   const normalized = normalizeOptions(options);
-  const totals = emptyWork();
+  const totals = createEmptyResidualStructuralWork();
   let calls = 0;
 
   return {
@@ -1181,7 +1290,7 @@ export function createResidualStructuralProposerSession(
     propose: (parent): ResidualStructuralProposeResult => {
       assertParent(parent, normalized);
       const estimatedWork = estimateExpansionWork(parent, normalized);
-      const work = emptyWork();
+      const work = createEmptyResidualStructuralWork();
       const output: NativeStructuralProposal[] = [];
       const seen = new Set<string>();
       calls += 1;
@@ -1203,6 +1312,36 @@ export function createResidualStructuralProposerSession(
       }
       const zone =
         normalized.usefulZone ?? measureUsefulZone(normalized, work);
+      if (normalized.searchStrategy === 'pursuit-onset') {
+        output.push(
+          ...proposeResidualStructuralOnset(
+            {
+              parent,
+              target: normalized.target,
+              phaseModel: normalized.phaseModel,
+              usefulZone: zone,
+              onsetMaxSamples: normalized.onsetMaxSamples,
+              onsetCoarseStepSamples:
+                normalized.onsetCoarseStepSamples,
+            },
+            (category, count) => addWork(work, category, count),
+          ),
+        );
+        accumulateWork(totals, work);
+        const actualCost = work.total;
+        if (!Number.isFinite(actualCost) || actualCost < 0) {
+          throw new Error(
+            'Residual proposer actual cost must be non-negative',
+          );
+        }
+        if (actualCost > estimatedWork) {
+          throw new Error(
+            `Residual proposer exceeded estimate for ${parent.nodeKey}: ` +
+              `${actualCost} > ${estimatedWork}`,
+          );
+        }
+        return { candidates: output, cost: actualCost };
+      }
       const windows = prepareWindows(normalized, zone);
       const analyses: WindowPeaks[] = [];
       for (const window of windows) {

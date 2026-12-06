@@ -67,6 +67,8 @@ import {
 import { withAttackBoost } from './quadrature-refit-run';
 import {
   createResidualStructuralProposer,
+  createEmptyResidualStructuralWork,
+  RESIDUAL_STRUCTURAL_WORK_CATEGORIES,
   type ResidualStructuralProposerOptions,
   type ResidualStructuralProposerSession,
   type ResidualStructuralProposerSnapshot,
@@ -123,7 +125,10 @@ export interface StructuralBeamRunDependencies {
    */
   configureProposer?: (
     options: ResidualStructuralProposerOptions,
-    context: { seed: number },
+    context: {
+      seed: number;
+      usefulZone: { start: number; end: number };
+    },
   ) => ResidualStructuralProposerOptions;
 }
 
@@ -845,15 +850,7 @@ function emptyProposerSnapshot(): ResidualStructuralProposerSnapshot {
   return {
     calls: 0,
     cost: 0,
-    categories: {
-      residual: 0,
-      window: 0,
-      fft: 0,
-      peaks: 0,
-      shapes: 0,
-      slots: 0,
-      total: 0,
-    },
+    categories: createEmptyResidualStructuralWork(),
   };
 }
 
@@ -1164,13 +1161,10 @@ function workGuardHolds(
 ): boolean {
   const work = execution.work;
   const categories = execution.proposer.categories;
-  const categorySum =
-    categories.residual +
-    categories.window +
-    categories.fft +
-    categories.peaks +
-    categories.shapes +
-    categories.slots;
+  const categorySum = RESIDUAL_STRUCTURAL_WORK_CATEGORIES.reduce(
+    (sum, category) => sum + categories[category],
+    0,
+  );
   return (
     work.budget === workBudget &&
     Number.isSafeInteger(work.used) &&
@@ -1520,6 +1514,7 @@ function createCapturedFactory(arg: {
   sampleRate: number;
   phaseModel: PhaseModel;
   seed: number;
+  usefulZone: { start: number; end: number };
   options: StructuralBeamCliOptions;
   dependencies: StructuralBeamRunDependencies;
   captures: CapturedProposer[];
@@ -1533,6 +1528,7 @@ function createCapturedFactory(arg: {
   const configured =
     arg.dependencies.configureProposer?.(baseOptions, {
       seed: arg.seed,
+      usefulZone: { ...arg.usefulZone },
     }) ?? baseOptions;
   const protectedOptions: ResidualStructuralProposerOptions = {
     ...configured,
@@ -1773,6 +1769,10 @@ async function processSeed(arg: {
         sampleRate: loaded.sampleRate,
         phaseModel: arg.manifest.phaseModel,
         seed: arg.seed,
+        usefulZone: {
+          start: loaded.usefulZone.start,
+          end: loaded.usefulZone.end,
+        },
         options: arg.options,
         dependencies: arg.dependencies,
         captures,

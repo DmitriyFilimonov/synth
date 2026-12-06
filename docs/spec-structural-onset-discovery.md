@@ -46,6 +46,14 @@ BOg400 использовал длительности до 0.45 с, sweep ratio
 обязательным paired control. Синтезатор ограничивает onset 0.5 с, поэтому
 более поздние формы отклоняются до evaluator.
 
+После onset scan stationary-форма заново перебирает свой window envelope bank
+уже на найденном delayed onset. Затем proposer уточняет базовую частоту пятью
+шагами с сохранением sweep ratio и проверяет соседние onset ±1/2/4 отсчёта.
+Paired zero строится заново из финальной формы. Это нужно потому, что ranking
+при delay 0 может выбрать слишком длинную огибающую, а FFT-интерполяция —
+частоту, которая не даёт 98% даже при правильном onset. Все дополнительные
+basis/fits входят в тот же ledger и estimate.
+
 До exact shortlist можно ранжировать по continuous raw RSS, но сохранённый
 результат выбирает только canonical quantized global/J. Старые fitted levels
 и фазы из oracle не переносятся.
@@ -65,6 +73,14 @@ render/assert и метрики. Dense-операции его solver остаю
 покрывать явным conservative bound. Root и существующий finalization
 сохраняют прежние исключения из W. Фактическая работа выше estimate или W
 останавливает seed.
+
+Raw-navigation использует заранее зафиксированный bounded-fit profile:
+grid 24/6, четыре refinement passes, 12 golden iterations и два seeds. Это
+уменьшает только предварительный fit во время coarse/refined shortlist.
+Exact native evaluator заново решает коэффициенты полным solver со старыми
+пределами 128/20, 6/24/4. До real-запуска проверяем достаточный certificate:
+`expansion estimate + 6*K1 estimate + 32*K2 estimate <= W`; без него прогон
+не стартует, потому что delayed мог бы остаться без evaluated paired zero.
 
 ## Gate, зафиксированный до запуска
 
