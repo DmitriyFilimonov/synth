@@ -16,6 +16,8 @@ Pre-review полный набор завершил 474/474. Функциона�
 
 Real `structural-onset-discovery-bog-v1` запущен на `5d9559c` (JSDoc-only поверх численного `3d69467`), process group 592895, log и launch JSON лежат в datasets рядом с out. Automation `aut_24c00b41b001Kgt0yhpNYJ1H9n` проверяет его каждый час. До первого completed сида report ещё отсутствует, поэтому real quality, base gate и discovery gate не заявляются.
 
+Отложенный water_15 тоже прошёл static preflight 4/4 без solver: 19895 отсчётов, usefulEnd 12012, expansion 10057911908 W, evaluator 1369014740 W, итог 11426926648 против 20000000000. Target остаётся ранее доказанным WAV с SHA-256 `88ee0812f2d4b8adca0caa3f330daac9841d368158e1bf25c2ea438e6e239037`; протокол лежит в `datasets/structural-onset-discovery-water15-v1-preflight.json`. Blind mapping не открывался. Это готовность к holdout-запуску после BOg, а не результат качества.
+
 ## 2026-12-06: Native replay подтвердил поздние onset на BOg
 
 Анализ real audit объяснил, почему beamWidth 4 почти повторял width 1: scheduler сохранял близкие ветки одного slot/shape семейства, а automatic proposer задавал onset только в пределах 0, 3 и 11 отсчётов от начала окна. При этом сохранённые BOg400 candidates имели независимые onset 4607–9663 отсчёта и уже давали сильный результат. Я сделал root-only known-answer replay, чтобы проверить это семейство через текущий native joint-K solver до автоматизации поиска.
