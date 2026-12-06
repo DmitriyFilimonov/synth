@@ -2,6 +2,14 @@
 
 Здесь я фиксирую, что сделано и почему. Пишу по датам, от свежего к старому внутри дня. Цель — чтобы по журналу можно было повторить шаги из любого тега.
 
+## 2026-12-06: BOg продолжает работу после перезапуска, water_15 готов к запуску
+
+Перезапуск машины остановил BOg v2 после двух completed сидов. Старый процесс 3277524 отсутствует, `/tmp`-лог исчез, а checkpoint от 2026-11-27 сохранил сиды 1–2 без errors и skips. Оба beam улучшили исходники; временные средние составляют 0.357175174740334 п.п. global и 2.0920078837158353% снижения residual RMS. Это инфраструктурный обрыв, а не итоговый NO GO. Независимый рендер всех четырёх saved patch/WAV сидов 1–2 побайтово совпал с PCM, RMS-пересчёт точно повторил report. Детали лежат в `datasets/structural-beam-bog-v2/interruption.json`.
+
+Я не повторяю готовые сиды. `structural-beam-bog-v2-recovery` считает только сиды 3–4 на прежнем численном коде `60e0b42`, process group 555278, с теми же W=20000000000 на ветвь и gate. Лог теперь лежит в persistent `datasets/structural-beam-bog-v2-recovery.log`, параметры записаны в `structural-beam-bog-v2-recovery-launch.json`. Automation `aut_24b4507d8001Elc8lWBmxEwM4O` проверяет прогон каждые шесть часов. После завершения нужно объединить ровно четыре сида без изменения порогов.
+
+Manifest water_15 указывал на очищенный `/tmp/opencode/water15-targets`. Persistent `/opt/synth/raw/water_15_kick.wav` имеет SHA-256 `88ee0812f2d4b8adca0caa3f330daac9841d368158e1bf25c2ea438e6e239037`. Проверка `/tmp/opencode/verify-water15-target.ts` доказала его тождественность исходному target: все четыре saved match patch побайтово воспроизводят WAV, а global против recovered target точно равен run.json — 91.86775588030609, 93.16969403195642, 91.64247868220322 и 92.53888767535415%. Я восстановил ожидаемый путь symlink'ом на `/opt/synth/raw`, не меняя manifest или PCM; протокол лежит в `datasets/water15-integral-target-recovery.json`. No-op preflight `structural-beam-water15-v2-preflight` завершил 4/4 без errors/skips, все guards прошли; его NO GO и восемь warnings означают только отключённый solver. Water_15 готов к последовательному запуску после BOg.
+
 ## 2026-11-26: GrumU v3 завершён, BOg v2 запущен
 
 GrumU v3 завершил все четыре сида без ошибок и skips. Каждый beam улучшил исходник, но итоговый gate дал NO GO: средний прирост global составил 0.4694460772594269 п.п. вместо требуемых 4.6, residual RMS снизился на 2.9771422034414767% вместо 25%. Width 1 в среднем добавил 0.46019078249945267 п.п., поэтому beam опередил равнобюджетный control только на 0.00925529475997422 п.п. Все canonical/global/J/immutable/work guards прошли. Два warning фиксируют 295 и 228 candidates, пропущенных по W на сидах 1 и 2; W и gate после результатов не менялись.
