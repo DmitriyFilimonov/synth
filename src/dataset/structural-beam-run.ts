@@ -111,9 +111,19 @@ export interface StructuralBeamRunDependencies {
   runBeam?: (
     options: NativeStructuralCompactBeamOptions,
   ) => CompactNativeStructuralWidthControlResult;
-  /** Может задать known-answer windows/shapes/injections; target защищён. */
+  /**
+   * Настраивает known-answer proposer для текущего сида.
+   *
+   * @param options - Базовые настройки automatic residual proposer
+   * @param context - Текущий сид; hook может выбрать per-seed injections
+   * @returns Настройки proposer для обеих ветвей этого сида
+   * @remarks Runner вызывает hook до запуска beam и width 1, затем
+   *   восстанавливает target, sampleRate, phaseModel и maxGroupSize.
+   *   Каждая ветвь получает независимую session.
+   */
   configureProposer?: (
     options: ResidualStructuralProposerOptions,
+    context: { seed: number },
   ) => ResidualStructuralProposerOptions;
 }
 
@@ -1497,11 +1507,19 @@ function assignProposerSnapshots(
   };
 }
 
-/** Создаёт measured factory с независимой session и явным журналом вызовов. */
+/**
+ * Создаёт measured proposer factory для одного сида.
+ *
+ * @param arg - Входной сигнал, настройки runner, сид и журнал вызовов
+ * @returns Factory, которая создаёт независимые sessions для обеих ветвей
+ * @remarks `configureProposer` получает текущий сид при создании factory.
+ *   После hook runner восстанавливает защищённые поля proposer.
+ */
 function createCapturedFactory(arg: {
   target: Int16Array;
   sampleRate: number;
   phaseModel: PhaseModel;
+  seed: number;
   options: StructuralBeamCliOptions;
   dependencies: StructuralBeamRunDependencies;
   captures: CapturedProposer[];
@@ -1513,7 +1531,9 @@ function createCapturedFactory(arg: {
     maxGroupSize: arg.options.maxGroupSize,
   };
   const configured =
-    arg.dependencies.configureProposer?.(baseOptions) ?? baseOptions;
+    arg.dependencies.configureProposer?.(baseOptions, {
+      seed: arg.seed,
+    }) ?? baseOptions;
   const protectedOptions: ResidualStructuralProposerOptions = {
     ...configured,
     target: arg.target,
@@ -1752,6 +1772,7 @@ async function processSeed(arg: {
         target: loaded.target,
         sampleRate: loaded.sampleRate,
         phaseModel: arg.manifest.phaseModel,
+        seed: arg.seed,
         options: arg.options,
         dependencies: arg.dependencies,
         captures,

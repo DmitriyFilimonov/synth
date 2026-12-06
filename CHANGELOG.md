@@ -2,6 +2,14 @@
 
 Формат: что изменилось, как проверено, какие ограничения. Теги в git аннотированные и дублируют краткое описание на русском.
 
+## v1.18.0 — native late-onset replay и первый PASS structural gate
+
+**Что.** Добавлен offline root-only replay сохранённых residual-onset-oracle candidates через текущий native joint-K solver. Чистый parser проверяет slots, соответствие atom.slot, полные формы и paired zero, но отбрасывает старые fitted levels/фазы. CLI отключает automatic proposals и оценивает ровно zero/delayed K1/K2 на исходных pre-delay match-патчах. `configureProposer` получает явный seed. Protocol пишется только после output guards; отдельный CLI-тест доказывает, что ошибка пути не меняет входной report. Production match/enhance/API не подключены.
+
+**Проверки.** Пять новых known-answer tests покрывают смешанный K2, поздний onset 9000 отсчётов с global выше 98%, paired-zero control, conservative W, повреждённые входы и запрет записи при опасном `--out`; связанный набор прошёл 33/33. Полный набор завершил 448/448 без fail, cancelled или skipped. Backend и web build, Prettier и ESLint проходят, ошибок lint нет. Функциональная ревизия после исправления I/O и slot-адресации завершилась PASS.
+
+**Реальный результат.** `structural-onset-replay-bog-v1` завершил 4/4 за 91.56 секунды без errors/skips/warnings. Средний прирост global составил 7.354279 п.п., residual RMS снизился на 29.542340%, improved 4/4, все guards прошли, прежний structural gate получил PASS. Независимый render восьми saved patch/WAV подтвердил canonical PCM и точные global; WAV побайтово совпали с BOg400, а заново решённые patch отличаются только ulp. Это PASS известного candidate family, не automatic discovery и не преимущество beamWidth. Лучший global остаётся 84.254550%, поэтому цель 98% и Q1–Q5 открыты. Параметры следующего automatic-эксперимента заранее зафиксированы в `docs/spec-structural-onset-discovery.md`.
+
 ## v1.17.0 — localized high/transient-атом и отрицательный GrumU-контроль
 
 **Что.** Амплитудная модель получила optional sin² `attack` и `hardStop` с точным концом поддержки; onset и sweep используют существующие поля. Добавлен offline high-only поиск одного атома поверх A+B2 с локальными FFT-пиками, bounded fit, fixed-offset clip refit и canonical global/J/high guards. Vector/CD/enhance/production не используют новые поля, а T35 замораживает их в манифесте. Исправлена канонизация нормы квадратур на границе в пределах 4·EPSILON без содержательного clamp.
