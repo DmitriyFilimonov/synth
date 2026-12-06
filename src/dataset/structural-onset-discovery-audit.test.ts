@@ -35,6 +35,7 @@ function entry(
     proposal: {
       slots: [0, 1],
       shapes: delays.map(shape),
+      origin: 'pursuit-onset',
     },
   };
 }
@@ -99,6 +100,43 @@ test('fewer than three delayed saved beams and replay cannot pass', () => {
   );
 });
 
+test('replay-shaped origin fails despite external automatic flag', () => {
+  const input = validInput();
+  for (const run of input.runs) {
+    for (const branch of [run.beam, run.width1]) {
+      if (!Array.isArray(branch.history)) {
+        throw new Error('Missing test history');
+      }
+      for (const item of branch.history) {
+        (item as { proposal: { origin: string } }).proposal.origin =
+          'injected';
+      }
+    }
+  }
+  const result = auditStructuralOnsetDiscovery(input);
+  assert.equal(input.automaticCandidates, true);
+  assert.equal(result.pass, false);
+  assert.equal(result.delayedSavedBeamSeeds, 0);
+  assert.ok(
+    result.reasons.some((reason) =>
+      /non-automatic proposal origin/.test(reason),
+    ),
+  );
+});
+
+test('unchanged saved cannot borrow a strong delayed proposed history', () => {
+  const input = validInput();
+  for (const run of input.runs) {
+    run.beam.savedCandidateKey = null;
+  }
+  const result = auditStructuralOnsetDiscovery(input);
+  assert.equal(result.pass, false);
+  assert.equal(result.delayedSavedBeamSeeds, 0);
+  assert.ok(
+    result.runs.every((run) => run.beam.delayedCandidates === 1),
+  );
+});
+
 test('missing paired zero and saved history identity fail visibly', () => {
   const missingZero = validInput();
   const beam = missingZero.runs[0]?.beam;
@@ -145,7 +183,11 @@ test('K1/K2 quotas and malformed onset reject the branch', () => {
     parentKey: 'native-root',
     depth: 1,
     groupSize: 1,
-    proposal: { slots: [index], shapes: [shape(0)] },
+    proposal: {
+      slots: [index],
+      shapes: [shape(0)],
+      origin: 'pursuit-onset',
+    },
   }));
   first.beam.savedCandidateKey = null;
   let result = auditStructuralOnsetDiscovery(input);

@@ -90,7 +90,10 @@ Exact native evaluator заново решает коэффициенты пол
 4. Среднее снижение residual RMS не ниже 25%.
 5. Все canonical/global/J/immutable/work guards проходят.
 6. Минимум три saved beam содержат атом с onset выше нуля, найденный
-   automatic proposer. Это отличает discovery от replay с готовым ответом.
+   automatic proposer. Каждая history proposal хранит `origin=pursuit-onset`;
+   внешнего boolean недостаточно, replay/injected origin отклоняется. Saved
+   identity берётся из canonical `bestAny` только при refined, unchanged не
+   может заимствовать delayed proposed.
 7. Для каждого evaluated delayed candidate сохраняется paired zero с теми же
    slots и остальными полями формы.
 

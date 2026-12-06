@@ -109,6 +109,10 @@ export interface NativeStructuralParent extends NativeStructuralState {
   candidateKey: string | null;
 }
 
+/** Происхождение proposal для post-hoc audit; в candidate key не входит. */
+export type NativeStructuralProposalOrigin =
+  'legacy-fft' | 'pursuit-onset' | 'injected';
+
 /**
  * Одна группа полных native-форм; коэффициенты решает evaluator.
  * Слот может продолжить patch с индекса `parent.patch.oscillators.length`;
@@ -117,6 +121,8 @@ export interface NativeStructuralParent extends NativeStructuralState {
 export interface NativeStructuralProposal {
   slots: readonly number[];
   shapes: readonly StructuralAtomShape[];
+  /** Optional provenance; старые stateless proposals сохраняют undefined. */
+  origin?: NativeStructuralProposalOrigin;
 }
 
 /**
@@ -782,6 +788,15 @@ function prepareNativeStructuralProposal(
 ): StructuralBeamCandidate<NativeStructuralProposal> {
   const slots = [...proposal.slots];
   const shapes = proposal.shapes.map((shape) => ({ ...shape }));
+  const origin = proposal.origin;
+  if (
+    origin !== undefined &&
+    origin !== 'legacy-fft' &&
+    origin !== 'pursuit-onset' &&
+    origin !== 'injected'
+  ) {
+    throw new Error('Invalid native structural proposal origin');
+  }
   const atomCount = slots.length;
   if (
     atomCount < 1 ||
@@ -828,7 +843,11 @@ function prepareNativeStructuralProposal(
   const candidate: StructuralBeamCandidate<NativeStructuralProposal> =
     {
       key,
-      value: { slots, shapes },
+      value: {
+        slots,
+        shapes,
+        ...(origin === undefined ? {} : { origin }),
+      },
       groupSize: atomCount,
       estimatedWork:
         estimateStructuralCandidateWork({

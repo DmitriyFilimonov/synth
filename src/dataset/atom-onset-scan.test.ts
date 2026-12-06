@@ -8,9 +8,11 @@ import type { ArgCreateSynth } from '../synth';
 import {
   createAtomOnsetScanWorkLedger,
   estimateAtomOnsetScanWork,
+  estimateAtomShapeRefinementWork,
   estimateMeasuredAtomCandidateFitWork,
   fitMeasuredAtomCandidate,
   isBetterRawAtomCandidate,
+  refineScannedAtomShape,
   scanAtomOnsets,
   type AtomOnsetScan,
   type AtomOnsetBasis,
@@ -21,6 +23,7 @@ import { fitQuadratureBlock } from './block-pursuit';
 import {
   createBoundedQuadratureObserver,
   createBoundedQuadratureWorkLedger,
+  DEFAULT_BOUNDED_QUADRATURE_PROFILE,
   estimateBoundedQuadratureWork,
   type BoundedQuadratureWorkLedger,
 } from './bounded-quadrature';
@@ -28,6 +31,7 @@ import {
   globalOfSamples,
   type AtomDescription,
 } from './matching-pursuit';
+import { STRUCTURAL_ONSET_NAVIGATION_PROFILE } from './residual-structural-onset';
 import { quantizeRaw, renderGroup } from './quadrature-refit';
 import {
   renderClippedQuadrature,
@@ -598,5 +602,57 @@ test('measured K2 joint fit charges ten Gram and four RHS passes', () => {
     work,
     estimateMeasuredAtomCandidateFitWork(2, sampleCount),
     'measured-k2',
+  );
+});
+
+test('delayed refinement never turns a positive onset into zero', () => {
+  const sampleCount = 256;
+  const group = tone({ frequency: 220, duration: 0.01 });
+  const target = targetWithDelay(group, sampleCount, 0);
+  const shape = description(group);
+  const scan = scanAtomOnsets({
+    description: shape,
+    target,
+    rawWithout: new Float64Array(sampleCount),
+    phaseModel: 'integral',
+    usefulEnd: sampleCount,
+    maxOnsetSamples: 1,
+    coarseStepSamples: 1,
+  });
+  assert.ok(scan.delayed !== null);
+  const work = createAtomOnsetScanWorkLedger();
+  const refined = refineScannedAtomShape({
+    description: shape,
+    scan,
+    target,
+    rawWithout: new Float64Array(sampleCount),
+    phaseModel: 'integral',
+    usefulEnd: sampleCount,
+    maxOnsetSamples: 1,
+    work,
+  });
+  assert.ok(refined.delayed !== null);
+  assert.ok((refined.delayed.atoms[0]?.delaySamples ?? 0) > 0);
+  assert.equal(refined.zero?.atoms[0]?.delaySamples, 0);
+  assertScanWorkAtMost(
+    work,
+    estimateAtomShapeRefinementWork({
+      description: shape,
+      sampleCount,
+      usefulEnd: sampleCount,
+      maxOnsetSamples: 1,
+    }),
+    'near-zero-refinement',
+  );
+});
+
+test('default and navigation profiles cannot mutate global searches', () => {
+  assert.equal(
+    Object.isFrozen(DEFAULT_BOUNDED_QUADRATURE_PROFILE),
+    true,
+  );
+  assert.equal(
+    Object.isFrozen(STRUCTURAL_ONSET_NAVIGATION_PROFILE),
+    true,
   );
 });

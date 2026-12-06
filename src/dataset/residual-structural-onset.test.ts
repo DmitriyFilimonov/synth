@@ -137,6 +137,11 @@ test('automatic mixed K2 finds early and late atoms without injections', () => {
     `global=${result.metrics.globalSuppressionPercent} J=${result.metrics.windowedSuppressionPercent} proposed=${result.proposed?.metrics.globalSuppressionPercent ?? 'null'}`,
   );
   assert.ok(result.history.length <= 38);
+  assert.ok(
+    result.history.every(
+      (entry) => entry.proposal.origin === 'pursuit-onset',
+    ),
+  );
   assert.equal(result.skips.budget.length, 0);
   assert.equal(result.skips.expansionBudget.length, 0);
   const delays = result.patch.oscillators
@@ -158,7 +163,10 @@ test('automatic mixed K2 finds early and late atoms without injections', () => {
   const audit = auditStructuralOnsetDiscoveryBranch({
     branch: 'beam',
     history: result.history,
-    savedCandidateKey: result.proposed?.candidateKey ?? null,
+    savedCandidateKey:
+      result.status === 'refined'
+        ? result.bestAny.candidateKey
+        : null,
   });
   assert.equal(audit.pass, true, audit.reasons.join('\n'));
   assert.equal(audit.savedDelayed, true);
@@ -243,6 +251,11 @@ test('automatic dictionary retains a genuinely late 80 Hz atom at sample 9000', 
     `global=${result.metrics.globalSuppressionPercent} J=${result.metrics.windowedSuppressionPercent} proposed=${result.proposed?.metrics.globalSuppressionPercent ?? 'null'}`,
   );
   assert.ok(result.history.length <= 38);
+  assert.ok(
+    result.history.every(
+      (entry) => entry.proposal.origin === 'pursuit-onset',
+    ),
+  );
   assert.ok(
     result.patch.oscillators.some(
       (oscillator) =>

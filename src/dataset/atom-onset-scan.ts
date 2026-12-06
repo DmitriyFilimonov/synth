@@ -688,14 +688,18 @@ export function refineScannedAtomShape(arg: {
     }
   }
   for (const offset of [-4, -2, -1, 1, 2, 4]) {
+    const nextDelay = delaySamples + offset;
+    if (nextDelay <= 0) {
+      continue;
+    }
     addScanScalar(arg.work, 'refinedOnsetProbes');
-    const candidate = evaluate(description, delaySamples + offset);
+    const candidate = evaluate(description, nextDelay);
     if (
       candidate !== null &&
       isBetterRawAtomCandidate(candidate, best)
     ) {
       best = candidate;
-      delaySamples += offset;
+      delaySamples = nextDelay;
     }
   }
   const zero = evaluate(description, 0);

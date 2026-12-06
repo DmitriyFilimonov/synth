@@ -4,7 +4,7 @@
  * Прежний structural gate дополняется paired-history и provenance audit.
  */
 import { readFileSync, existsSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { computeUsefulZone } from '../optimize/evaluate';
 import { readWav } from '../read-wav';
 import type { ArgCreateSynth, PhaseModel } from '../synth';
@@ -223,7 +223,7 @@ function targetPath(targetsDir: string, runTarget: unknown): string {
   const rest = relative(root, path);
   if (
     rest === '..' ||
-    rest.startsWith(`..${'/'}`) ||
+    rest.startsWith(`..${sep}`) ||
     isAbsolute(rest)
   ) {
     throw new Error('Original run target escapes targetsDir');
@@ -324,18 +324,37 @@ async function main(): Promise<void> {
     maxBacktracks: 16,
     mode: 'vp',
   };
+  const actualCertificates = new Map<
+    number,
+    StructuralOnsetBudgetCertificate
+  >();
   const report = await runStructuralBeamScreening(options, {
-    configureProposer: (base, context) => ({
-      ...base,
-      searchStrategy: 'pursuit-onset',
-      usefulZone: { ...context.usefulZone },
-      onsetMaxSamples: MAX_ONSET_SAMPLES,
-      onsetCoarseStepSamples: COARSE_STEP_SAMPLES,
-      injectedCandidates: [],
-      windows: [],
-      shapeVariants: [],
-      weakActiveSlotCount: 0,
-    }),
+    configureProposer: (base, context) => {
+      const certificate = structuralOnsetBudgetCertificate({
+        patch: context.patch,
+        target: context.target,
+        phaseModel: base.phaseModel ?? 'legacy',
+        usefulEnd: context.usefulZone.end,
+        workBudget: cli.workBudget,
+      });
+      if (!certificate.pass) {
+        throw new Error(
+          `Loaded onset budget certificate failed for seed ${context.seed}`,
+        );
+      }
+      actualCertificates.set(context.seed, certificate);
+      return {
+        ...base,
+        searchStrategy: 'pursuit-onset',
+        usefulZone: { ...context.usefulZone },
+        onsetMaxSamples: MAX_ONSET_SAMPLES,
+        onsetCoarseStepSamples: COARSE_STEP_SAMPLES,
+        injectedCandidates: [],
+        windows: [],
+        shapeVariants: [],
+        weakActiveSlotCount: 0,
+      };
+    },
   });
   const audit = auditStructuralOnsetDiscovery({
     baseGatePass: report.gate.pass,
@@ -351,9 +370,7 @@ async function main(): Promise<void> {
           branch: 'beam',
           history: readHistory(join(seedDir, 'beam', 'history.json')),
           savedCandidateKey:
-            run?.beam.status === 'refined'
-              ? (run.beam.proposed?.candidateKey ?? null)
-              : null,
+            run?.beam.savedCandidate?.candidateKey ?? null,
         },
         width1: {
           branch: 'width1',
@@ -376,6 +393,10 @@ async function main(): Promise<void> {
     exactCandidateLimit: 38,
     options,
     certificates,
+    loadedCertificates: cli.seeds.map((seed) => ({
+      seed,
+      certificate: actualCertificates.get(seed) ?? null,
+    })),
     baseGate: report.gate,
     discoveryAudit: audit,
   });

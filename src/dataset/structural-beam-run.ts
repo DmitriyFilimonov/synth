@@ -58,6 +58,7 @@ import {
   type NativeStructuralCompactHistoryEntry,
   type NativeStructuralCompactNode,
   type NativeStructuralNode,
+  type NativeStructuralProposalOrigin,
   type NativeStructuralProposed,
 } from './native-structural-beam';
 import {
@@ -127,6 +128,8 @@ export interface StructuralBeamRunDependencies {
     options: ResidualStructuralProposerOptions,
     context: {
       seed: number;
+      patch: ArgCreateSynth;
+      target: Int16Array;
       usefulZone: { start: number; end: number };
     },
   ) => ResidualStructuralProposerOptions;
@@ -218,6 +221,12 @@ export interface StructuralBeamPathEntry {
   metrics: RefitMetrics;
 }
 
+/** Identity фактически сохранённого candidate после canonical finalization. */
+export interface StructuralBeamSavedCandidate {
+  candidateKey: string;
+  origin: NativeStructuralProposalOrigin | null;
+}
+
 /** Полный публичный отчёт одной сохранённой ветви. */
 export interface StructuralBeamBranchReport {
   slug: string;
@@ -234,6 +243,8 @@ export interface StructuralBeamBranchReport {
   baseline: StructuralBeamMeasurement;
   proposed: StructuralBeamProposedReport | null;
   saved: StructuralBeamMeasurement;
+  /** Null при source fallback, даже если proposed был сильным delayed. */
+  savedCandidate: StructuralBeamSavedCandidate | null;
   work: StructuralBeamWorkReport;
   proposer: ResidualStructuralProposerSnapshot;
   expansions: CompactNativeStructuralBeamResult['expansions'];
@@ -1358,6 +1369,19 @@ async function saveBranch(arg: {
   if (!arg.immutable) {
     warnings.push('WARN: immutable source hash changed');
   }
+  const savedCandidateKey =
+    arg.execution.status === 'refined'
+      ? (arg.execution.native?.bestAny.candidateKey ?? null)
+      : null;
+  const savedCandidate =
+    savedCandidateKey === null
+      ? null
+      : {
+          candidateKey: savedCandidateKey,
+          origin:
+            arg.execution.native?.bestAny.value.evaluation?.proposal
+              .origin ?? null,
+        };
   const report: StructuralBeamBranchReport = {
     slug: arg.options.slug,
     seed: arg.seed,
@@ -1373,6 +1397,7 @@ async function saveBranch(arg: {
     baseline: arg.baseline,
     proposed,
     saved: saved.measurement,
+    savedCandidate,
     work: arg.execution.work,
     proposer: arg.execution.proposer,
     expansions: arg.execution.expansions,
@@ -1510,6 +1535,7 @@ function assignProposerSnapshots(
  *   После hook runner восстанавливает защищённые поля proposer.
  */
 function createCapturedFactory(arg: {
+  patch: ArgCreateSynth;
   target: Int16Array;
   sampleRate: number;
   phaseModel: PhaseModel;
@@ -1528,6 +1554,8 @@ function createCapturedFactory(arg: {
   const configured =
     arg.dependencies.configureProposer?.(baseOptions, {
       seed: arg.seed,
+      patch: arg.patch,
+      target: arg.target,
       usefulZone: { ...arg.usefulZone },
     }) ?? baseOptions;
   const protectedOptions: ResidualStructuralProposerOptions = {
@@ -1765,6 +1793,7 @@ async function processSeed(arg: {
       maxBacktracks: arg.options.maxBacktracks,
       auditMode: 'compact',
       createProposerSession: createCapturedFactory({
+        patch: loaded.patch,
         target: loaded.target,
         sampleRate: loaded.sampleRate,
         phaseModel: arg.manifest.phaseModel,

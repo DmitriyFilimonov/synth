@@ -74,6 +74,9 @@ function compactProposal(
   return {
     slots: [...proposal.slots],
     shapes: proposal.shapes.map((shape) => ({ ...shape })),
+    ...(proposal.origin === undefined
+      ? {}
+      : { origin: proposal.origin }),
   };
 }
 

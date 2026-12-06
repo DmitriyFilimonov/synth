@@ -1087,6 +1087,7 @@ function registerProposal(arg: {
   arg.output.push({
     slots: [...arg.proposal.slots],
     shapes: arg.proposal.shapes.map((shape) => ({ ...shape })),
+    origin: arg.injected ? 'injected' : 'legacy-fft',
   });
 }
 
@@ -1263,6 +1264,76 @@ function accumulateWork(
   }
 }
 
+/** Выполняет прежний FFT/slot/proposal путь без смены численного порядка. */
+function proposeLegacyResidualStructural(arg: {
+  parent: NativeStructuralParent;
+  options: NormalizedOptions;
+  residual: Float64Array;
+  residualSquares: number;
+  zone: ResidualStructuralUsefulZone;
+  work: ResidualStructuralWorkBreakdown;
+  output: NativeStructuralProposal[];
+  seen: Set<string>;
+}): void {
+  const windows = prepareWindows(arg.options, arg.zone);
+  const analyses: WindowPeaks[] = [];
+  for (const window of windows) {
+    const windowed = windowResidual(arg.residual, window, arg.work);
+    const spectrum = forwardFft(windowed, arg.work);
+    const peaks = selectPeaks(
+      spectrum,
+      window,
+      arg.options,
+      arg.work,
+    );
+    analyses.push({ window, peaks });
+  }
+  if (
+    arg.options.shapeVariants.length > 0 &&
+    analyses.some((analysis) => analysis.peaks.length > 0)
+  ) {
+    const slots = rankSlots(
+      arg.parent,
+      arg.residualSquares,
+      arg.options,
+      arg.work,
+    );
+    proposeFromPeaks({
+      parent: arg.parent,
+      analyses,
+      slots,
+      options: arg.options,
+      seen: arg.seen,
+      output: arg.output,
+      work: arg.work,
+    });
+  }
+}
+
+/** Завершает обе стратегии общим ledger snapshot и estimate guard. */
+function finishResidualProposal(arg: {
+  parentKey: string;
+  totals: ResidualStructuralWorkBreakdown;
+  work: ResidualStructuralWorkBreakdown;
+  estimatedWork: number;
+  output: NativeStructuralProposal[];
+}): ResidualStructuralProposeResult {
+  accumulateWork(arg.totals, arg.work);
+  const actualCost = arg.work.total;
+  if (!Number.isFinite(actualCost) || actualCost < 0) {
+    throw new Error(
+      'Residual proposer actual cost must be non-negative',
+    );
+  }
+  if (actualCost > arg.estimatedWork) {
+    throw new Error(
+      `Residual proposer exceeded estimate for ${arg.parentKey}: ` +
+        `${actualCost} > ${arg.estimatedWork}`,
+    );
+  }
+  return { candidates: arg.output, cost: actualCost };
+}
+
 /**
  * Создаёт одну независимую residual proposer session.
  *
@@ -1327,64 +1398,25 @@ export function createResidualStructuralProposerSession(
             (category, count) => addWork(work, category, count),
           ),
         );
-        accumulateWork(totals, work);
-        const actualCost = work.total;
-        if (!Number.isFinite(actualCost) || actualCost < 0) {
-          throw new Error(
-            'Residual proposer actual cost must be non-negative',
-          );
-        }
-        if (actualCost > estimatedWork) {
-          throw new Error(
-            `Residual proposer exceeded estimate for ${parent.nodeKey}: ` +
-              `${actualCost} > ${estimatedWork}`,
-          );
-        }
-        return { candidates: output, cost: actualCost };
-      }
-      const windows = prepareWindows(normalized, zone);
-      const analyses: WindowPeaks[] = [];
-      for (const window of windows) {
-        const windowed = windowResidual(residual, window, work);
-        const spectrum = forwardFft(windowed, work);
-        const peaks = selectPeaks(spectrum, window, normalized, work);
-        analyses.push({ window, peaks });
-      }
-      if (
-        normalized.shapeVariants.length > 0 &&
-        analyses.some((analysis) => analysis.peaks.length > 0)
-      ) {
-        const slots = rankSlots(
+      } else {
+        proposeLegacyResidualStructural({
           parent,
-          residualSquares,
-          normalized,
-          work,
-        );
-        proposeFromPeaks({
-          parent,
-          analyses,
-          slots,
           options: normalized,
-          seen,
-          output,
+          residual,
+          residualSquares,
+          zone,
           work,
+          output,
+          seen,
         });
       }
-
-      accumulateWork(totals, work);
-      const actualCost = work.total;
-      if (!Number.isFinite(actualCost) || actualCost < 0) {
-        throw new Error(
-          'Residual proposer actual cost must be non-negative',
-        );
-      }
-      if (actualCost > estimatedWork) {
-        throw new Error(
-          `Residual proposer exceeded estimate for ${parent.nodeKey}: ` +
-            `${actualCost} > ${estimatedWork}`,
-        );
-      }
-      return { candidates: output, cost: actualCost };
+      return finishResidualProposal({
+        parentKey: parent.nodeKey,
+        totals,
+        work,
+        estimatedWork,
+        output,
+      });
     },
     snapshot: (): ResidualStructuralProposerSnapshot => ({
       calls,

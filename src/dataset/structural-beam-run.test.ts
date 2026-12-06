@@ -1229,16 +1229,26 @@ test('automatic residual FFT drives a real native candidate without injections o
       maxBacktracks: 16,
     }),
     {
-      configureProposer: (options) => ({
-        ...options,
-        usefulZone: { start: 0, end: sampleCount },
-        windows: [{ name: 'full', start: 0, end: sampleCount }],
-        maxPeaksPerWindow: 1,
-        relativePeakThreshold: 0,
-        shapeVariants: [variant],
-        weakActiveSlotCount: 0,
-        injectedCandidates: [],
-      }),
+      configureProposer: (options, context) => {
+        assert.equal(context.seed, 1);
+        assert.deepEqual(context.patch, source);
+        assert.deepEqual(context.target, targetSamples);
+        assert.equal(
+          context.usefulZone.end,
+          computeUsefulZone(Array.from(targetSamples), SAMPLE_RATE)
+            .end,
+        );
+        return {
+          ...options,
+          usefulZone: { start: 0, end: sampleCount },
+          windows: [{ name: 'full', start: 0, end: sampleCount }],
+          maxPeaksPerWindow: 1,
+          relativePeakThreshold: 0,
+          shapeVariants: [variant],
+          weakActiveSlotCount: 0,
+          injectedCandidates: [],
+        };
+      },
     },
   );
 
@@ -1252,6 +1262,7 @@ test('automatic residual FFT drives a real native candidate without injections o
       branch.rejectionReason ?? '',
     );
     assert.ok(branch.saved.globalSuppressionPercent > 99);
+    assert.equal(branch.savedCandidate?.origin, 'legacy-fft');
     assert.ok(branch.proposer.categories.window > 0);
     assert.ok(branch.proposer.categories.fft > 0);
     assert.ok(branch.proposer.categories.peaks > 0);

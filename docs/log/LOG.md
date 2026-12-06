@@ -2,6 +2,18 @@
 
 Здесь я фиксирую, что сделано и почему. Пишу по датам, от свежего к старому внутри дня. Цель — чтобы по журналу можно было повторить шаги из любого тега.
 
+## 2026-12-06: Automatic onset discovery дошёл до real-preflight
+
+Сначала опубликована `v1.18.0` на `e94420f160eff8dc0feec5da419563955d2de8d6`: master и аннотированный тег отправлены на origin, чистый клон после `npm ci` завершил 448/448, backend/web build, Prettier и lint без ошибок. Повторный параллельный прогон был инвалидирован заменой `node_modules` на ходу и не используется как quality evidence; протокол лежит в `datasets/structural-onset-replay-tests-invalidated-npm-ci.json`.
+
+Ветка `feat/structural-onset-discovery` продолжает работу от этого тега. Первый чекпоинт `f91b7b3` измеряет pursuit dictionary и slot ranking. Второй `2781cbb` извлекает pure onset core, добавляет K1/K2 fit ledger, automatic paired proposals и discovery gate. Default oracle/native solver сохраняет прежний profile; raw-navigation использует явный profile 24/6/4/12/2, чтобы conservative expansion и все 38 exact calls помещались в прежний W.
+
+Первый automatic mixed K2 без injections сразу нашёл onset 0/300 и превысил 98%. Одиночный поздний 80 Гц/onset 9000 сначала дал только 84.6913276931765%: dictionary нашёл onset, но delay-zero ranking оставил длительную огибающую и FFT-частоту 79.63 Гц. Я не ослабил тест, а добавил measured delayed refinement: envelope bank на найденном onset, пять шагов частоты и соседние onset. После этого одиночный и mixed controls превышают 98%, empty residual детерминирован и остаётся внутри estimate. Связанный профиль завершил 93/93 без fail/cancelled/skipped; полный набор и независимые ревизии идут отдельно.
+
+Real BOg ещё не запущен. Static preflight `/tmp/opencode/preflight-bog-discovery.ts` проверил четыре исходных pre-delay patch: 50 активных осцилляторов, 20046 PCM-отсчётов, usefulEnd 11528. Для каждого сида expansion estimate равен 9933987234, все 6 K1 и 32 K2 evaluator calls добавляют 1379405352, итог 11313392586 меньше W=20000000000. Протокол сохранён в `datasets/structural-onset-discovery-bog-v1-preflight.json`. Таким образом paired zero помещается в бюджет до solver, но automatic качество и gate ещё не измерены.
+
+Pre-review полный набор завершил 474/474. Функциональная ревизия сначала нашла смешанный propose, delayed→0, непривязанный certificate, дубли ledger и mutable profiles; все замечания исправлены, повторная ревизия дала PASS. Численная ревизия подтвердила solver/PCM/W, но отклонила provenance по внешнему boolean. Теперь full/compact history хранит `proposal.origin`, runner пишет отдельный canonical `savedCandidate`, а replay-shaped origin и unchanged saved получают FAIL в новых controls. Automatic mixed/late после этих правок снова прошли 3/3. Финальный полный набор запускается после JSDoc и повторной численной ревизии.
+
 ## 2026-12-06: Native replay подтвердил поздние onset на BOg
 
 Анализ real audit объяснил, почему beamWidth 4 почти повторял width 1: scheduler сохранял близкие ветки одного slot/shape семейства, а automatic proposer задавал onset только в пределах 0, 3 и 11 отсчётов от начала окна. При этом сохранённые BOg400 candidates имели независимые onset 4607–9663 отсчёта и уже давали сильный результат. Я сделал root-only known-answer replay, чтобы проверить это семейство через текущий native joint-K solver до автоматизации поиска.

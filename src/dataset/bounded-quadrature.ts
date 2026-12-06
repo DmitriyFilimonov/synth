@@ -65,22 +65,22 @@ const MAX_SEEDS = 4;
 
 /** Независимые численные пределы boundary search; default сохраняет legacy. */
 export interface BoundedQuadratureProfile {
-  gridSize1D: number;
-  gridSize2D: number;
-  refinementPasses: number;
-  goldenIterations: number;
-  maxSeeds: number;
+  readonly gridSize1D: number;
+  readonly gridSize2D: number;
+  readonly refinementPasses: number;
+  readonly goldenIterations: number;
+  readonly maxSeeds: number;
 }
 
 /** Полный solver, который используют старый oracle и native evaluator. */
 export const DEFAULT_BOUNDED_QUADRATURE_PROFILE: BoundedQuadratureProfile =
-  {
+  Object.freeze({
     gridSize1D: GRID_SIZE_1D,
     gridSize2D: GRID_SIZE_2D,
     refinementPasses: REFINEMENT_PASSES,
     goldenIterations: GOLDEN_ITERATIONS,
     maxSeeds: MAX_SEEDS,
-  };
+  });
 
 /** Проверяет и копирует profile до численной работы. */
 function resolveProfile(

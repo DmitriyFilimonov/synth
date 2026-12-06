@@ -13,6 +13,7 @@ interface DiscoveryHistoryEntry {
   candidateKey: string;
   parentKey: string;
   depth: number;
+  origin: string | null;
   proposal: NativeStructuralProposal;
 }
 
@@ -181,6 +182,10 @@ function historyEntry(
     candidateKey: text(raw.candidateKey, `${label}.candidateKey`),
     parentKey: text(raw.parentKey, `${label}.parentKey`),
     depth,
+    origin:
+      proposal.origin === undefined
+        ? null
+        : text(proposal.origin, `${label}.proposal.origin`),
     proposal: { slots, shapes },
   };
 }
@@ -255,6 +260,12 @@ export function auditStructuralOnsetDiscoveryBranch(
   if (k2.length > 32) {
     addReason(reasons, 'K2 candidate count exceeds 32');
   }
+  if (entries.some((entry) => entry.origin !== 'pursuit-onset')) {
+    addReason(
+      reasons,
+      'history contains missing or non-automatic proposal origin',
+    );
+  }
   const zeroIdentities = new Set(
     entries
       .filter((entry) =>
@@ -280,9 +291,9 @@ export function auditStructuralOnsetDiscoveryBranch(
     if (saved === undefined) {
       addReason(reasons, 'saved candidate is absent from history');
     } else {
-      savedDelayed = saved.proposal.shapes.some(
-        (item) => item.delaySamples > 0,
-      );
+      savedDelayed =
+        saved.origin === 'pursuit-onset' &&
+        saved.proposal.shapes.some((item) => item.delaySamples > 0);
     }
   }
   return {

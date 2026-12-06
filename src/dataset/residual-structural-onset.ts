@@ -52,13 +52,13 @@ export type StructuralOnsetWorkEstimate = Partial<
 
 /** Bounded raw-navigation; exact native evaluator использует полный solver. */
 export const STRUCTURAL_ONSET_NAVIGATION_PROFILE: BoundedQuadratureProfile =
-  {
+  Object.freeze({
     gridSize1D: 24,
     gridSize2D: 6,
     refinementPasses: 4,
     goldenIterations: 12,
     maxSeeds: 2,
-  };
+  });
 
 /** Полный canonical вход automatic proposer. */
 export interface StructuralOnsetInput {
@@ -123,14 +123,13 @@ function reportDictionaryWork(
   };
 }
 
-/** Складывает одну scan ledger в observer без повторного PCM-анализа. */
-function reportScanWork(
-  observer: StructuralOnsetWorkObserver | undefined,
+/** Переводит scan ledger в общие категории для actual и static estimate. */
+function chargeScanLedger(
   ledger: AtomOnsetScanWorkLedger,
   sampleCount: number,
+  emit: StructuralOnsetWorkObserver,
 ): void {
-  report(
-    observer,
+  emit(
     'onsetFit',
     sampleCount *
       (ledger.zeroBasisRenders +
@@ -139,17 +138,27 @@ function reportScanWork(
         ledger.rhsPasses +
         ledger.rssPasses),
   );
-  report(observer, 'basisShift', sampleCount * ledger.basisShifts);
-  report(
-    observer,
+  emit('basisShift', sampleCount * ledger.basisShifts);
+  emit(
     'fitScalar',
     ledger.fitEvaluations +
       ledger.duplicateOnsetSkips +
       ledger.shapeRefinementProbes +
       ledger.boundedFit.total,
   );
-  report(observer, 'coarseOnset', ledger.coarseOnsetProbes);
-  report(observer, 'refinedOnset', ledger.refinedOnsetProbes);
+  emit('coarseOnset', ledger.coarseOnsetProbes);
+  emit('refinedOnset', ledger.refinedOnsetProbes);
+}
+
+/** Складывает одну scan ledger в observer без повторного PCM-анализа. */
+function reportScanWork(
+  observer: StructuralOnsetWorkObserver | undefined,
+  ledger: AtomOnsetScanWorkLedger,
+  sampleCount: number,
+): void {
+  chargeScanLedger(ledger, sampleCount, (category, count) =>
+    report(observer, category, count),
+  );
 }
 
 /** Складывает static scan estimate в общий верхний предел. */
@@ -158,31 +167,9 @@ function addScanEstimate(
   ledger: AtomOnsetScanWorkLedger,
   sampleCount: number,
 ): void {
-  addEstimate(
-    estimate,
-    'onsetFit',
-    sampleCount *
-      (ledger.zeroBasisRenders +
-        ledger.residualPasses +
-        ledger.gramPasses +
-        ledger.rhsPasses +
-        ledger.rssPasses),
+  chargeScanLedger(ledger, sampleCount, (category, count) =>
+    addEstimate(estimate, category, count),
   );
-  addEstimate(
-    estimate,
-    'basisShift',
-    sampleCount * ledger.basisShifts,
-  );
-  addEstimate(
-    estimate,
-    'fitScalar',
-    ledger.fitEvaluations +
-      ledger.duplicateOnsetSkips +
-      ledger.shapeRefinementProbes +
-      ledger.boundedFit.total,
-  );
-  addEstimate(estimate, 'coarseOnset', ledger.coarseOnsetProbes);
-  addEstimate(estimate, 'refinedOnset', ledger.refinedOnsetProbes);
 }
 
 /** Привязывает fitted single к фактическим slots текущего choice. */
@@ -362,6 +349,7 @@ function nativeProposal(
         atom.delaySamples,
       ),
     ),
+    origin: 'pursuit-onset',
   };
 }
 
