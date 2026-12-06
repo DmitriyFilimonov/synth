@@ -18,9 +18,10 @@ import { validateFixedDelaySeconds } from './fixed-delay';
  *   включённый флаг становится 1. Выключенный осциллятор даёт слот из
  *   нулей. Позиции значений задаёт VECTOR_PARAM_OFFSETS.
  * @throws Error если хотя бы один осциллятор имеет ненулевой delay,
- *   ненулевой ampEnv.attack или hardStop=true: десятипараметровый вектор
- *   не может сохранить эти поля. Проверка включает off-слоты, потому что
- *   будущее включение не должно молча потерять localized-форму
+ *   ненулевой ampEnv.attack, hardStop=true или задан quadrature:
+ *   десятипараметровый вектор не может сохранить эти поля. Проверка
+ *   включает off-слоты, потому что будущее включение не должно молча
+ *   потерять localized-форму или модуляцию
  */
 export const mapSynthConfigToVector = (
   arg: ArgCreateSynth,
@@ -34,11 +35,12 @@ export const mapSynthConfigToVector = (
     arg.oscillators.some(
       (group) =>
         (group.ampEnv.attack ?? 0) !== 0 ||
-        (group.ampEnv.hardStop ?? false),
+        (group.ampEnv.hardStop ?? false) ||
+        group.ampEnv.quadrature !== undefined,
     )
   ) {
     throw new Error(
-      'Localized amplitude patches cannot be mapped to the 10-parameter optimizer vector',
+      'Localized amplitude patches or quadrature modulation cannot be mapped to the 10-parameter optimizer vector',
     );
   }
   return arg.oscillators.flatMap<number>((osc) => {
@@ -114,12 +116,14 @@ export interface SynthConfigVectorWithFixedDelays {
  *   задержек в исходном порядке осцилляторов
  * @throws Error если хотя бы одна задержка не конечна или выходит за
  *   диапазон 0–0.5 с, либо любой слот содержит активные attack/hardStop
+ *   или задан quadrature
  * @remarks Старый mapSynthConfigToVector намеренно остаётся строгим и
  *   отклоняет ненулевой delay. Этот helper явно снимает delay только во
  *   временной копии, а оригинальные значения возвращает отдельно. Поэтому
  *   onset выключенного слота тоже сохраняется и восстановится при on/off.
- *   Он не добавляет sidecar для attack/hardStop и заранее отклоняет такой
- *   патч через строгий конвертер, включая потенциально включаемые off-слоты.
+ *   Sidecar предназначен только для delay. Attack, hardStop и quadrature
+ *   заранее отклоняются строгим конвертером, включая потенциально
+ *   включаемые off-слоты, потому что десять параметров их не сохраняют.
  */
 export const mapSynthConfigToVectorWithFixedDelays = (
   arg: ArgCreateSynth,

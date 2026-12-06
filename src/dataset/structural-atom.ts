@@ -11,8 +11,10 @@ import {
   ampEnvConfigNormales,
   MAX_OSCILLATORS,
   oscConfigNormales,
+  validateQuadratureEnvelope,
   type ArgCreateSynth,
   type PhaseModel,
+  type QuadratureEnvelopeConfig,
 } from '../synth';
 import {
   clonePatch,
@@ -43,6 +45,11 @@ export interface StructuralAtomShape {
   /** Целая длина sin²-атаки в отсчётах при той же частоте. */
   attackSamples: number;
   hardStop: boolean;
+  /**
+   * Фиксированные квадратуры; exact solver меняет только общий
+   * level/phase.
+   */
+  quadrature?: QuadratureEnvelopeConfig;
 }
 
 /**
@@ -90,7 +97,13 @@ function assertSampleField(
   assertNorm(`${name}/SAMPLE_RATE`, value / SAMPLE_RATE, range);
 }
 
-/** Проверяет каждое нелинейное поле и ничего не обрезает. */
+/**
+ * Проверяет каждое нелинейное поле и ничего не обрезает.
+ *
+ * @param shape - Полная форма атома с необязательной quadrature
+ * @throws Error если значение выходит за нормы synth, sample-поле не
+ *   является целым либо узлы quadrature невалидны
+ */
 function assertStructuralAtomShape(shape: StructuralAtomShape): void {
   assertNorm('freqBase', shape.freqBase, oscConfigNormales.freqBase);
   assertNorm(
@@ -127,6 +140,9 @@ function assertStructuralAtomShape(shape: StructuralAtomShape): void {
   );
   if (typeof shape.hardStop !== 'boolean') {
     throw new Error('hardStop must be boolean');
+  }
+  if (shape.quadrature !== undefined) {
+    validateQuadratureEnvelope(shape.quadrature);
   }
 }
 
@@ -182,6 +198,8 @@ export function structuralFitFromCoefficients(
  * @throws Error если любое поле формы или fit выходит за нормы synth
  * @remarks Нулевые delay/attack и false hardStop не создают optional-поля.
  * Положительные отсчёты делятся на `SAMPLE_RATE`; значения не clamp'ятся.
+ * Узлы quadrature копируются в новую группу. Fit задаёт общий startLevel
+ * и phase, но не переписывает заданную форму модуляции.
  */
 export function groupFromStructuralAtom(
   shape: StructuralAtomShape,
@@ -221,6 +239,15 @@ export function groupFromStructuralAtom(
         ? { attack: shape.attackSamples / SAMPLE_RATE }
         : {}),
       ...(shape.hardStop ? { hardStop: true } : {}),
+      ...(shape.quadrature === undefined
+        ? {}
+        : {
+            quadrature: {
+              times: [...shape.quadrature.times],
+              sine: [...shape.quadrature.sine],
+              cosine: [...shape.quadrature.cosine],
+            },
+          }),
     },
   };
 }
@@ -295,14 +322,20 @@ export function renderStructuralBasis(arg: {
 
 /**
  * Возвращает стабильный ключ полной формы независимо от порядка свойств.
- * Числовой -0 канонизируется в 0; остальные значения не округляются.
+ *
+ * @param shape - Нелинейные поля атома и необязательные квадратуры
+ * @returns JSON-ключ со всеми полями формы
+ * @throws Error если любое поле формы или quadrature невалидно
+ * @remarks Числовой -0 канонизируется в 0; остальные значения не
+ *   округляются. При наличии модуляции ключ включает массивы times, sine
+ *   и cosine в заданном порядке, поэтому разные траектории не совпадают.
  */
 export function structuralAtomShapeKey(
   shape: StructuralAtomShape,
 ): string {
   assertStructuralAtomShape(shape);
   const number = (value: number): number => (value === 0 ? 0 : value);
-  return JSON.stringify([
+  const key: unknown[] = [
     number(shape.freqBase),
     number(shape.freqStart),
     number(shape.oscDuration),
@@ -313,7 +346,15 @@ export function structuralAtomShapeKey(
     shape.delaySamples,
     shape.attackSamples,
     shape.hardStop,
-  ]);
+  ];
+  if (shape.quadrature !== undefined) {
+    key.push([
+      shape.quadrature.times.map(number),
+      shape.quadrature.sine.map(number),
+      shape.quadrature.cosine.map(number),
+    ]);
+  }
+  return JSON.stringify(key);
 }
 
 /**
@@ -325,7 +366,8 @@ export function structuralAtomShapeKey(
  * @throws Error при несовместимых размерах, повторном или неверном слоте,
  *   пропуске в appended-диапазоне, невалидной форме/fit либо итоге выше 50
  * @remarks Бюджет слотов проверяется до создания групп. Невыбранные on/off
- * группы клонируются со всеми optional delay, attack, endLevel и hardStop.
+ * группы клонируются со всеми optional delay, attack, endLevel, hardStop
+ * и quadrature; вложенные массивы модуляции не делятся с исходным patch.
  * Входной patch и массивы candidate не меняются.
  */
 export function patchFromStructuralCandidate(

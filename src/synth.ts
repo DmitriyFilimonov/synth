@@ -95,6 +95,21 @@ export const oscConfigNormales: OscConfigNormales = {
   },
 };
 
+/**
+ * Общие узлы двух кусочно-линейных квадратур одного носителя.
+ *
+ * Validator принимает от 2 до 64 узлов, строго возрастающие времена
+ * 0–0.5 с и конечные коэффициенты в диапазоне `[-1, 1]`.
+ */
+export interface QuadratureEnvelopeConfig {
+  /** Локальное время узлов в секундах после osc.delay. */
+  times: readonly number[];
+  /** Множители sine-квадратуры в узлах. */
+  sine: readonly number[];
+  /** Множители cosine-квадратуры в узлах. */
+  cosine: readonly number[];
+}
+
 export interface ArgAmpEnvConfig {
   startLevel: number;
   endLevel?: number;
@@ -104,10 +119,15 @@ export interface ArgAmpEnvConfig {
   attack?: number;
   /** Обнуляет сигнал после attack + duration вместо сохранения хвоста. */
   hardStop?: boolean;
+  /**
+   * Кусочно-линейные квадратуры носителя; отсутствие сохраняет прежний
+   * PCM.
+   */
+  quadrature?: QuadratureEnvelopeConfig;
 }
 
 type AmpEnvConfigNormales = Required<{
-  [K in keyof ArgAmpEnvConfig]: {
+  [K in Exclude<keyof ArgAmpEnvConfig, 'quadrature'>]: {
     min: number;
     max: number;
   };
@@ -294,6 +314,243 @@ const createLocalizedAmplitudeEnvelope = (
     : localizedAmplitude;
 };
 
+const QUADRATURE_MAX_KNOTS = 64;
+const QUADRATURE_MAX_TIME_SECONDS = 0.5;
+
+interface QuadratureValue {
+  sine: number;
+  cosine: number;
+}
+
+/** Проверяет array-форму через unknown, не вводя any в валидатор. */
+const isUnknownArray = (
+  value: unknown,
+): value is readonly unknown[] => Array.isArray(value);
+
+/**
+ * Проверяет общие узлы кусочно-линейных квадратур.
+ *
+ * @param config - Времена и коэффициенты sine/cosine
+ * @throws Error если массивы различаются по длине, содержат менее двух
+ *   или более 64 узлов, время не конечно, выходит за 0–0.5 с или не
+ *   строго возрастает. Также отклоняются нечисловые коэффициенты, выход
+ *   за `[-1, 1]` и траектория без единого ненулевого узла
+ * @remarks Функция только читает config и не нормализует значения.
+ */
+export const validateQuadratureEnvelope = (
+  config: QuadratureEnvelopeConfig,
+): void => {
+  const times: readonly unknown[] = config.times;
+  const sine: readonly unknown[] = config.sine;
+  const cosine: readonly unknown[] = config.cosine;
+  if (
+    !isUnknownArray(times) ||
+    !isUnknownArray(sine) ||
+    !isUnknownArray(cosine) ||
+    times.length < 2 ||
+    times.length > QUADRATURE_MAX_KNOTS ||
+    sine.length !== times.length ||
+    cosine.length !== times.length
+  ) {
+    throw new Error(
+      'Quadrature envelope needs 2..64 equally sized knot arrays',
+    );
+  }
+  let nonzero = false;
+  for (let index = 0; index < times.length; index += 1) {
+    const time = times[index];
+    const sineValue = sine[index];
+    const cosineValue = cosine[index];
+    const previous = index === 0 ? undefined : times[index - 1];
+    if (
+      typeof time !== 'number' ||
+      !Number.isFinite(time) ||
+      time < 0 ||
+      time > QUADRATURE_MAX_TIME_SECONDS ||
+      (previous !== undefined &&
+        (typeof previous !== 'number' || time <= previous)) ||
+      typeof sineValue !== 'number' ||
+      typeof cosineValue !== 'number' ||
+      !Number.isFinite(sineValue) ||
+      !Number.isFinite(cosineValue) ||
+      Math.abs(sineValue) > 1 ||
+      Math.abs(cosineValue) > 1
+    ) {
+      throw new Error(`Invalid quadrature knot ${index}`);
+    }
+    nonzero ||= sineValue !== 0 || cosineValue !== 0;
+  }
+  if (!nonzero) {
+    throw new Error(
+      'Quadrature envelope must contain a nonzero knot',
+    );
+  }
+};
+
+/**
+ * Создаёт кусочно-линейную пару квадратур.
+ *
+ * @param config - Общие времена и коэффициенты sine/cosine
+ * @returns Функцию локального времени либо null без модуляции
+ * @throws Error если config не проходит общий validator квадратур
+ * @remarks До первого и после последнего узла значения сохраняются.
+ *   Массивы копируются, поэтому поздняя мутация patch не меняет synth.
+ *   Нефинитное локальное время даёт нулевые обе квадратуры.
+ */
+const createQuadratureEnvelope = (
+  config: QuadratureEnvelopeConfig | undefined,
+): ((arg: { x: number }) => QuadratureValue) | null => {
+  if (config === undefined) {
+    return null;
+  }
+  validateQuadratureEnvelope(config);
+  const { times, sine, cosine } = config;
+  const knotTimes = [...times];
+  const knotSine = [...sine];
+  const knotCosine = [...cosine];
+  const lastIndex = knotTimes.length - 1;
+  const atIndex = (index: number): QuadratureValue => ({
+    sine: knotSine[index] ?? 0,
+    cosine: knotCosine[index] ?? 0,
+  });
+  return ({ x }): QuadratureValue => {
+    if (!Number.isFinite(x)) {
+      return { sine: 0, cosine: 0 };
+    }
+    if (x <= (knotTimes[0] ?? 0)) {
+      return atIndex(0);
+    }
+    if (x >= (knotTimes[lastIndex] ?? 0)) {
+      return atIndex(lastIndex);
+    }
+    let index = 0;
+    while (index + 1 < lastIndex && x > (knotTimes[index + 1] ?? 0)) {
+      index += 1;
+    }
+    const left = knotTimes[index] ?? 0;
+    const right = knotTimes[index + 1] ?? left;
+    const fraction = (x - left) / (right - left);
+    const sineLeft = knotSine[index] ?? 0;
+    const cosineLeft = knotCosine[index] ?? 0;
+    return {
+      sine:
+        sineLeft + fraction * ((knotSine[index + 1] ?? 0) - sineLeft),
+      cosine:
+        cosineLeft +
+        fraction * ((knotCosine[index + 1] ?? 0) - cosineLeft),
+    };
+  };
+};
+
+type LocalRenderer = (arg: { x: number }) => number;
+type QuadratureRenderer = (arg: { x: number }) => QuadratureValue;
+
+/** Смешивает две квадратуры без дополнительного масштабирования. */
+const mixQuadrature = (
+  sine: number,
+  cosine: number,
+  weights: QuadratureValue,
+): number => weights.sine * sine + weights.cosine * cosine;
+
+/**
+ * Создаёт integral renderer с общей фазой и optional квадратурами.
+ *
+ * @param arg - Группа, интеграл частоты, амплитуда и квадратуры
+ * @returns Функцию локального времени в нормированный отсчёт
+ * @remarks Выключенный осциллятор даёт ноль. Без quadrature сохраняется
+ *   прежний sine-путь; с ней обе квадратуры смешиваются до умножения на
+ *   амплитуду. Delay и клиппинг полной суммы обрабатываются снаружи.
+ */
+const createIntegralLocalRenderer = (arg: {
+  config: OscillatorGroup;
+  cyclesAt: (x: number) => number;
+  amplitudeAt: LocalRenderer;
+  quadratureAt: QuadratureRenderer | null;
+}): LocalRenderer => {
+  return ({ x }): number => {
+    if (!arg.config.osc.on) {
+      return 0;
+    }
+    const phase =
+      2 * Math.PI * arg.cyclesAt(x) + arg.config.osc.phase;
+    const amplitude = arg.amplitudeAt({ x });
+    if (arg.quadratureAt === null) {
+      return Math.sin(phase) * amplitude;
+    }
+    const quadrature = arg.quadratureAt({ x });
+    return (
+      mixQuadrature(Math.sin(phase), Math.cos(phase), quadrature) *
+      amplitude
+    );
+  };
+};
+
+/**
+ * Создаёт legacy renderer с двумя независимыми oscillator functions.
+ *
+ * @param arg - Sine/cosine-осцилляторы, частота, амплитуда и квадратуры
+ * @returns Функцию локального времени в нормированный отсчёт
+ * @remarks Без quadrature вызывает только исходный osc и не требует
+ *   cosineOsc. При модуляции обе oscillator functions получают одинаковые
+ *   amplitude, frequency и x. Delay и клиппинг здесь не применяются.
+ */
+const createLegacyLocalRenderer = (arg: {
+  osc: ReturnType<typeof oscillatorCreator>;
+  cosineOsc: ReturnType<typeof oscillatorCreator> | null;
+  frequencyEnvelop: LocalRenderer;
+  amplitudeAt: LocalRenderer;
+  quadratureAt: QuadratureRenderer | null;
+}): LocalRenderer => {
+  return ({ x }): number => {
+    const amplitude = arg.amplitudeAt({ x });
+    const frequency = arg.frequencyEnvelop({ x });
+    if (arg.quadratureAt === null || arg.cosineOsc === null) {
+      return arg.osc({ amplitude, frequency, x });
+    }
+    const quadrature = arg.quadratureAt({ x });
+    return mixQuadrature(
+      arg.osc({ amplitude, frequency, x }),
+      arg.cosineOsc({ amplitude, frequency, x }),
+      quadrature,
+    );
+  };
+};
+
+/**
+ * Проверяет delay и переносит локальный renderer на общую шкалу времени.
+ *
+ * @param renderLocal - Renderer, который принимает время после onset
+ * @param delay - Независимый onset осциллятора в секундах
+ * @returns Исходный renderer при нулевом delay либо обёртку со сдвигом
+ * @throws Error если delay не конечен или выходит за диапазон 0–0.5 с
+ * @remarks До положительного onset возвращает ноль, затем вызывает
+ *   renderLocal с `x - delay`. Нефинитное x тоже даёт ноль. Нулевой delay
+ *   возвращает функцию по identity и не добавляет вычислений в PCM-путь.
+ */
+const withOscillatorDelay = (
+  renderLocal: LocalRenderer,
+  delay: number,
+): LocalRenderer => {
+  if (
+    !Number.isFinite(delay) ||
+    delay < oscConfigNormales.delay.min ||
+    delay > oscConfigNormales.delay.max
+  ) {
+    throw new Error(
+      `Delay must be finite and within [${oscConfigNormales.delay.min}, ${oscConfigNormales.delay.max}] seconds`,
+    );
+  }
+  if (delay === 0) {
+    return renderLocal;
+  }
+  return ({ x }): number => {
+    if (!Number.isFinite(x)) {
+      return 0;
+    }
+    return x < delay ? 0 : renderLocal({ x: x - delay });
+  };
+};
+
 /**
  * Создаёт функцию одного осциллятора с двумя огибающими.
  *
@@ -301,8 +558,9 @@ const createLocalizedAmplitudeEnvelope = (
  * @param options - Модель фазы; по умолчанию используется `legacy`
  * @returns Функция, которая принимает время в секундах и возвращает
  *   нормированный отсчёт
- * @throws Error если `osc.delay` или `ampEnv.attack` не конечны или
- *   выходят за диапазон 0–0.5 секунды, либо `hardStop` не boolean
+ * @throws Error если `osc.delay`, `ampEnv.attack` или quadrature-узлы
+ *   не конечны либо выходят за свои диапазоны, а также если `hardStop`
+ *   не boolean
  * @remarks Отсутствующий или нулевой `osc.delay` сохраняет прежний
  *   рендер без сдвига. При положительной задержке функция выдаёт нули
  *   до onset, а затем вычисляет фазу и обе огибающие по локальному
@@ -311,7 +569,11 @@ const createLocalizedAmplitudeEnvelope = (
  *   Положительный attack добавляет sin²-нарастание, а спад начинается
  *   после него с прежнего startLevel. `hardStop: true` возвращает точный
  *   ноль с конца support; без него огибающая сохраняет прежний хвост на
- *   endLevel. Нефинитное `x` у отложенной группы даёт 0.
+ *   endLevel. `quadrature` дополнительно интерполирует обе квадратуры и
+ *   работает в обеих phase models; без него выполняется прежний путь.
+ *   Их значения умножаются на sine/cosine носителя, а сумма затем
+ *   масштабируется общей амплитудной огибающей. Узлы используют локальное
+ *   время после delay. Нефинитное `x` у отложенной группы даёт 0.
  */
 export const createOscillatorGroup = (
   config: OscillatorGroup,
@@ -330,49 +592,33 @@ export const createOscillatorGroup = (
   });
 
   const amplitudeAt = createLocalizedAmplitudeEnvelope(config.ampEnv);
+  const quadratureAt = createQuadratureEnvelope(
+    config.ampEnv.quadrature,
+  );
+  const cosineOsc =
+    quadratureAt === null
+      ? null
+      : oscillatorCreator({
+          on: config.osc.on,
+          initialPhase: config.osc.phase + Math.PI / 2,
+        });
 
-  const cyclesAt =
-    options.phaseModel === 'integral'
-      ? createCyclePhase(frequencyEnvelop)
-      : null;
   const renderLocal =
     options.phaseModel === 'integral'
-      ? ({ x }: { x: number }): number => {
-          if (!config.osc.on) {
-            return 0;
-          }
-          return (
-            Math.sin(
-              2 * Math.PI * (cyclesAt?.(x) ?? 0) + config.osc.phase,
-            ) * amplitudeAt({ x })
-          );
-        }
-      : ({ x }: { x: number }): number => {
-          return osc({
-            amplitude: amplitudeAt({ x }),
-            frequency: frequencyEnvelop({ x }),
-            x,
-          });
-        };
-  const delay = config.osc.delay ?? 0;
-  if (
-    !Number.isFinite(delay) ||
-    delay < oscConfigNormales.delay.min ||
-    delay > oscConfigNormales.delay.max
-  ) {
-    throw new Error(
-      `Delay must be finite and within [${oscConfigNormales.delay.min}, ${oscConfigNormales.delay.max}] seconds`,
-    );
-  }
-  if (delay === 0) {
-    return renderLocal;
-  }
-  return ({ x }: { x: number }): number => {
-    if (!Number.isFinite(x)) {
-      return 0;
-    }
-    return x < delay ? 0 : renderLocal({ x: x - delay });
-  };
+      ? createIntegralLocalRenderer({
+          config,
+          cyclesAt: createCyclePhase(frequencyEnvelop),
+          amplitudeAt,
+          quadratureAt,
+        })
+      : createLegacyLocalRenderer({
+          osc,
+          cosineOsc,
+          frequencyEnvelop,
+          amplitudeAt,
+          quadratureAt,
+        });
+  return withOscillatorDelay(renderLocal, config.osc.delay ?? 0);
 };
 
 export const createSynth = (

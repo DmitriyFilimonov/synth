@@ -22,6 +22,30 @@ import { renderSamples } from './shared';
 
 type OscillatorGroup = ArgCreateSynth['oscillators'][number];
 
+/**
+ * Клонирует огибающую и массивы optional-квадратур.
+ *
+ * @param source - Амплитудная огибающая исходной группы
+ * @returns Независимая копия огибающей
+ * @remarks Без quadrature сохраняется обычная плоская копия. Если узлы
+ *   заданы, times, sine и cosine копируются по одному, поэтому мутация
+ *   результата не меняет исходный patch.
+ */
+function cloneAmplitudeEnvelope(
+  source: OscillatorGroup['ampEnv'],
+): OscillatorGroup['ampEnv'] {
+  const clone = { ...source };
+  const quadrature = source.quadrature;
+  if (quadrature !== undefined) {
+    clone.quadrature = {
+      times: [...quadrature.times],
+      sine: [...quadrature.sine],
+      cosine: [...quadrature.cosine],
+    };
+  }
+  return clone;
+}
+
 /** Метрики одного фактически отрендеренного WAV. */
 export interface RefitMetrics {
   globalSuppressionPercent: number;
@@ -63,12 +87,19 @@ export interface QuadratureFit {
   phase: number;
 }
 
-/** Клонирует патч, чтобы отказ не менял вход по ссылке. */
+/**
+ * Клонирует патч, чтобы отказ не менял вход по ссылке.
+ *
+ * @param patch - Исходная конфигурация осцилляторов
+ * @returns Независимый patch со всеми optional-полями
+ * @remarks Копирует osc и ampEnv каждой группы, включая вложенные массивы
+ *   quadrature. Последующий refit меняет только уровень и фазу копии.
+ */
 export function clonePatch(patch: ArgCreateSynth): ArgCreateSynth {
   return {
     oscillators: patch.oscillators.map((group) => ({
       osc: { ...group.osc },
-      ampEnv: { ...group.ampEnv },
+      ampEnv: cloneAmplitudeEnvelope(group.ampEnv),
     })),
   };
 }
@@ -96,14 +127,26 @@ export function renderGroup(
   );
 }
 
-/** Возвращает включённую копию osc group с единичной амплитудой и заданной фазой. */
+/**
+ * Возвращает включённую копию группы с единичным уровнем и заданной фазой.
+ *
+ * @param source - Группа, чья форма служит шаблоном базиса
+ * @param phase - Новая начальная фаза в радианах
+ * @returns Независимая группа с `on: true` и `startLevel: 1`
+ * @remarks Частоты, sweep, delay и обе огибающие сохраняются. Узлы
+ *   quadrature тоже сохраняются и глубоко копируются, чтобы построение
+ *   базиса не меняло исходный patch.
+ */
 export function unitGroup(
   source: OscillatorGroup,
   phase: number,
 ): OscillatorGroup {
   return {
     osc: { ...source.osc, on: true, phase },
-    ampEnv: { ...source.ampEnv, startLevel: 1 },
+    ampEnv: {
+      ...cloneAmplitudeEnvelope(source.ampEnv),
+      startLevel: 1,
+    },
   };
 }
 
@@ -377,8 +420,10 @@ function tryOscillator(arg: {
  * @remarks Каждый принятый шаг повышает честный global и не снижает
  *   windowed J больше чем на 0.05 п.п. Финальный fallback дополнительно
  *   сравнивает весь результат с исходным match. Частоты, огибающие,
- *   количество слотов и on/off не меняются. Поэтому этот метод сам по
- *   себе не добавляет отсутствующие структурные компоненты.
+ *   количество слотов и on/off не меняются. Существующие узлы quadrature
+ *   остаются неизменными; пересчитываются только общие level и phase.
+ *   Поэтому этот метод сам по себе не добавляет отсутствующие структурные
+ *   компоненты.
  */
 export function refitPatchQuadratures(arg: {
   patch: ArgCreateSynth;
