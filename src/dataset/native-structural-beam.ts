@@ -251,6 +251,84 @@ export interface NativeStructuralHistoryEntry {
 export type NativeStructuralCanonicalAssert =
   typeof assertPatchMatchesWav;
 
+/** Явная ветвь native run; observer не выводит её из factory captures. */
+export type NativeStructuralBranch = 'beam' | 'width1' | 'single';
+
+interface NativeStructuralProposerEvent {
+  branch: NativeStructuralBranch;
+  /** Совпадает с depth соответствующего expansion audit. */
+  depth: number;
+  parentKey: string;
+}
+
+interface NativeStructuralEvaluatorEvent extends NativeStructuralProposerEvent {
+  /** Нулевой индекс proposal внутри исходного expansion до dedup/skip. */
+  candidateIndex?: number;
+  groupSize: number;
+  estimatedWork: number;
+  slots: readonly number[];
+  origin: NativeStructuralProposalOrigin | null;
+}
+
+/**
+ * Metadata-only lifecycle native beam.
+ *
+ * Здесь нет patch, PCM, rawSum, fixedOffset, basis, solver state или history.
+ * `candidateIndex` относится к исходному expansion до dedup/skip. Candidate,
+ * который scheduler пропустил, не создаёт события evaluator-start/end.
+ */
+export type NativeStructuralObserverEvent =
+  | {
+      event: 'branch-start';
+      branch: NativeStructuralBranch;
+      beamWidth: number;
+      maxDepth: number;
+      maxGroupSize: number;
+      workBudget: number;
+    }
+  | {
+      event: 'branch-end';
+      branch: NativeStructuralBranch;
+      status: 'refined' | 'unchanged';
+      globalSuppressionPercent: number;
+      windowedSuppressionPercent: number;
+      workUsed: number;
+      workUnused: number;
+      evaluatorWork: number;
+      expansionWork: number;
+      evaluatedCount: number;
+      expansionCount: number;
+      budgetSkipCount: number;
+      expansionBudgetSkipCount: number;
+      groupSizeSkipCount: number;
+    }
+  | (NativeStructuralProposerEvent & {
+      event: 'proposer-start';
+    })
+  | (NativeStructuralProposerEvent & {
+      event: 'proposer-end';
+      cost: number;
+      candidateCount: number;
+    })
+  | (NativeStructuralEvaluatorEvent & {
+      event: 'evaluator-start';
+    })
+  | (NativeStructuralEvaluatorEvent & {
+      event: 'evaluator-end';
+      globalSuppressionPercent: number;
+      windowedSuppressionPercent: number;
+      cost: number;
+    });
+
+/**
+ * Получает безопасные lifecycle events без права остановить solver.
+ *
+ * @param event - Metadata ветви, proposer или evaluator без PCM и solver state
+ */
+export type NativeStructuralObserver = (
+  event: NativeStructuralObserverEvent,
+) => void;
+
 /** Общие поля native synthetic beam независимо от способа подачи proposer. */
 export interface NativeStructuralBeamBaseOptions {
   patch: ArgCreateSynth;
@@ -275,6 +353,11 @@ export interface NativeStructuralBeamBaseOptions {
   assertCanonical?: NativeStructuralCanonicalAssert;
   /** Полностью legacy full audit остаётся режимом по умолчанию. */
   auditMode?: 'full';
+  /**
+   * Необязательный metadata-only progress. Исключения observer подавляются,
+   * а отсутствие observer сохраняет прежний численный путь.
+   */
+  observer?: NativeStructuralObserver;
 }
 
 /**
@@ -442,6 +525,7 @@ interface PreparedNativeRun {
   /** Factory хранится невызванной до начала конкретной ветви. */
   proposer: PreparedNativeProposer;
   assertCanonical: NativeStructuralCanonicalAssert;
+  observer?: NativeStructuralObserver;
 }
 
 interface FinalizedNativeStructuralResult {
@@ -654,7 +738,13 @@ function createNativeProposerSession(
   return session;
 }
 
-/** Проверяет вход и один раз нормализует continuous target для solver. */
+/**
+ * Проверяет вход, нормализует target и сохраняет побочный observer.
+ *
+ * @param options - Canonical source, пределы поиска, proposer и observer
+ * @returns Подготовленный контекст с canonical root и continuous target
+ * @throws Error если вход, PCM, proposer или canonical source невалидны
+ */
 function prepareNativeStructuralRun(
   options: AnyNativeStructuralBeamOptions,
 ): PreparedNativeRun {
@@ -732,6 +822,7 @@ function prepareNativeStructuralRun(
     maxBacktracks,
     proposer,
     assertCanonical,
+    observer: options.observer,
   };
 }
 
@@ -1326,33 +1417,115 @@ function nativeStructuralParent(
   };
 }
 
-/** Запускает compact scheduler и сохраняет только light history ветви. */
+/**
+ * Передаёт observer metadata событие, не влияя на численный поиск.
+ *
+ * @param context - Подготовленный native run с необязательным observer
+ * @param event - Lifecycle event без PCM, basis и solver state
+ * @returns Ничего не возвращает
+ * @remarks Исключение observer подавляется; ошибки solver этот helper не
+ *   перехватывает и не заменяет.
+ */
+function emitNativeStructuralEvent(
+  context: PreparedNativeRun,
+  event: NativeStructuralObserverEvent,
+): void {
+  try {
+    context.observer?.(event);
+  } catch {
+    // Следующие события и численный поиск продолжаются независимо.
+  }
+}
+
+/**
+ * Публикует итоговые skip/cost counters без копирования history.
+ *
+ * @param context - Подготовленный native run с необязательным observer
+ * @param branch - Явное имя завершённой ветви
+ * @param result - Full или compact результат завершённой ветви
+ * @returns Ничего не возвращает
+ */
+function emitNativeStructuralBranchEnd(
+  context: PreparedNativeRun,
+  branch: NativeStructuralBranch,
+  result:
+    NativeStructuralBeamResult | CompactNativeStructuralBeamResult,
+): void {
+  emitNativeStructuralEvent(context, {
+    event: 'branch-end',
+    branch,
+    status: result.status,
+    globalSuppressionPercent: result.metrics.globalSuppressionPercent,
+    windowedSuppressionPercent:
+      result.metrics.windowedSuppressionPercent,
+    workUsed: result.work.used,
+    workUnused: result.work.unused,
+    evaluatorWork: result.evaluatorWork,
+    expansionWork: result.expansionWork,
+    evaluatedCount: result.evaluated.length,
+    expansionCount: result.expansions.length,
+    budgetSkipCount: result.skips.budget.length,
+    expansionBudgetSkipCount: result.skips.expansionBudget.length,
+    groupSizeSkipCount: result.skips.groupSize.length,
+  });
+}
+
+/** Запускает compact scheduler с observer и light history ветви. */
 function executeNativeStructuralBeam(
   context: PreparedNativeRun,
+  branch: NativeStructuralBranch,
   beamWidth: number,
   maxDepth: number,
   maxGroupSize: number,
   workBudget: number,
   auditMode: 'compact',
 ): CompactNativeStructuralBeamResult;
-/** Запускает прежний full scheduler без compact lifecycle. */
+/** Запускает full scheduler с observer и полной history ветви. */
 function executeNativeStructuralBeam(
   context: PreparedNativeRun,
+  branch: NativeStructuralBranch,
   beamWidth: number,
   maxDepth: number,
   maxGroupSize: number,
   workBudget: number,
   auditMode: 'full',
 ): NativeStructuralBeamResult;
-/** Разделяет полный поисковый state и выбранное представление истории. */
+/**
+ * Выполняет одну ветвь и отделяет поисковый state от представления history.
+ *
+ * @param context - Общий canonical root, proposer и побочный observer
+ * @param branch - Имя ветви для всех metadata-only событий
+ * @param beamWidth - Число сохраняемых parents на каждой глубине
+ * @param maxDepth - Максимальная глубина поиска
+ * @param maxGroupSize - Максимальное число атомов в одном candidate
+ * @param workBudget - Общий предел evaluator и measured expansion
+ * @param auditMode - Полный либо compact аудит истории
+ * @returns Результат ветви в выбранном представлении аудита
+ * @throws Error при ошибке proposer, evaluator, estimate/W или canonical guard
+ * @remarks Observer получает branch-start, события proposer/evaluator и
+ *   branch-end после успешного завершения. Его исключения подавляются.
+ */
 function executeNativeStructuralBeam(
   context: PreparedNativeRun,
+  branch: NativeStructuralBranch,
   beamWidth: number,
   maxDepth: number,
   maxGroupSize: number,
   workBudget: number,
   auditMode: 'full' | 'compact',
 ): NativeStructuralBeamResult | CompactNativeStructuralBeamResult {
+  emitNativeStructuralEvent(context, {
+    event: 'branch-start',
+    branch,
+    beamWidth,
+    maxDepth,
+    maxGroupSize,
+    workBudget,
+  });
+  const candidateIndices = new WeakMap<
+    StructuralBeamCandidate<NativeStructuralProposal>,
+    number
+  >();
   const proposer = createNativeProposerSession(context);
   const propose = proposer.propose;
   const estimateExpansion = proposer.estimateExpansion;
@@ -1379,18 +1552,71 @@ function executeNativeStructuralBeam(
               nativeStructuralParent(parent),
             ),
     expand: (parent) => {
+      const parentMetadata = {
+        branch,
+        depth: parent.depth + 1,
+        parentKey: parent.nodeKey,
+      };
+      emitNativeStructuralEvent(context, {
+        event: 'proposer-start',
+        ...parentMetadata,
+      });
       const expansion = normalizeStructuralExpansion(
         propose.call(proposer, nativeStructuralParent(parent)),
       );
+      emitNativeStructuralEvent(context, {
+        event: 'proposer-end',
+        ...parentMetadata,
+        cost: expansion.cost,
+        candidateCount: expansion.candidates.length,
+      });
       return {
-        candidates: expansion.candidates.map((proposal) =>
-          prepareNativeStructuralProposal(proposal, parent, context),
+        candidates: expansion.candidates.map(
+          (proposal, candidateIndex) => {
+            const candidate = prepareNativeStructuralProposal(
+              proposal,
+              parent,
+              context,
+            );
+            candidateIndices.set(candidate, candidateIndex);
+            return candidate;
+          },
         ),
         cost: expansion.cost,
       };
     },
-    evaluate: (candidate, parent) =>
-      evaluateNativeStructuralCandidate(candidate, parent, context),
+    evaluate: (candidate, parent) => {
+      const candidateMetadata = {
+        branch,
+        depth: parent.depth + 1,
+        parentKey: parent.nodeKey,
+        candidateIndex: candidateIndices.get(candidate),
+        groupSize: candidate.groupSize,
+        estimatedWork: candidate.estimatedWork,
+        origin: candidate.value.origin ?? null,
+      };
+      emitNativeStructuralEvent(context, {
+        event: 'evaluator-start',
+        ...candidateMetadata,
+        slots: [...candidate.value.slots],
+      });
+      const evaluation = evaluateNativeStructuralCandidate(
+        candidate,
+        parent,
+        context,
+      );
+      emitNativeStructuralEvent(context, {
+        event: 'evaluator-end',
+        ...candidateMetadata,
+        slots: [...candidate.value.slots],
+        globalSuppressionPercent:
+          evaluation.score.globalSuppressionPercent,
+        windowedSuppressionPercent:
+          evaluation.score.windowedSuppressionPercent,
+        cost: evaluation.cost,
+      });
+      return evaluation;
+    },
     compareScores: compareNativeScores,
   };
   let beam: NativeStructuralSearchResult;
@@ -1458,7 +1684,7 @@ function executeNativeStructuralBeam(
       RefitMetrics,
       NativeStructuralAuditState
     >;
-    return {
+    const result: CompactNativeStructuralBeamResult = {
       ...common,
       bestPath: compactBeam.bestPath,
       path: compactBeam.bestPath,
@@ -1469,12 +1695,14 @@ function executeNativeStructuralBeam(
         compactBeam.evaluated,
       ),
     };
+    emitNativeStructuralBranchEnd(context, branch, result);
+    return result;
   }
   const fullBeam = beam as StructuralBeamResult<
     NativeStructuralState,
     RefitMetrics
   >;
-  return {
+  const result: NativeStructuralBeamResult = {
     ...common,
     bestPath: fullBeam.bestPath,
     path: fullBeam.bestPath,
@@ -1483,14 +1711,16 @@ function executeNativeStructuralBeam(
     history: nativeHistory(fullBeam.evaluated),
     denseWork: aggregateNativeStructuralDenseWork(fullBeam.evaluated),
   };
+  emitNativeStructuralBranchEnd(context, branch, result);
+  return result;
 }
 
 /**
  * Запускает deterministic native synthetic beam от canonical source
  * baseline.
  *
- * @param options - Исходный patch/PCM, пределы beam/W, источник proposals
- *   и audit mode
+ * @param options - Исходный patch/PCM, пределы beam/W, источник proposals,
+ *   audit mode и необязательный observer
  * @returns Saved patch/WAV, лучший proposed candidate и выбранный full или
  *   compact audit
  * @throws Error при невалидном входе, нарушении estimate/W или ошибке
@@ -1522,6 +1752,10 @@ function executeNativeStructuralBeam(
  * остаются полными; proposer получает полные retained parents. Compact меняет
  * только хранение аудита и не меняет W, evaluator/proposer calls, solver или
  * saved guard.
+ *
+ * Observer получает только metadata событий ветви, proposer и evaluator.
+ * Прямой запуск помечает их ветвью `single`; исключения observer подавляются
+ * и не меняют численный поиск.
  */
 export function runNativeStructuralBeam(
   options: NativeStructuralCompactBeamOptions,
@@ -1537,6 +1771,7 @@ export function runNativeStructuralBeam(
   if (auditMode === 'compact') {
     return executeNativeStructuralBeam(
       context,
+      'single',
       options.beamWidth,
       options.maxDepth,
       options.maxGroupSize,
@@ -1546,6 +1781,7 @@ export function runNativeStructuralBeam(
   }
   return executeNativeStructuralBeam(
     context,
+    'single',
     options.beamWidth,
     options.maxDepth,
     options.maxGroupSize,
@@ -1558,8 +1794,8 @@ export function runNativeStructuralBeam(
  * Сравнивает заданную ширину с width-1 от одного canonical root и
  * одного W.
  *
- * @param options - Общий canonical вход, audit mode и правила обоих
- *   запусков
+ * @param options - Общий canonical вход, audit mode, observer и правила
+ *   обоих запусков
  * @returns Full или compact результаты заданной ширины и независимой
  *   width-1 ветви
  * @throws Error при невалидном входе, нарушении estimate/W или ошибке
@@ -1571,7 +1807,8 @@ export function runNativeStructuralBeam(
  * на вторую. Прямой stateless `propose` сохраняется. Общий root
  * подготавливается один раз; scheduler не переиспользует score или
  * PCM другой ветви. Выбранный `auditMode` действует на обе ветви и не меняет
- * W, solver calls или saved guard.
+ * W, solver calls или saved guard. Observer различает их по явным `beam` и
+ * `width1`; его исключения подавляются и не влияют на сравнение.
  */
 export function runNativeStructuralBeamWithWidthControl(
   options: NativeStructuralCompactBeamOptions,
@@ -1589,6 +1826,7 @@ export function runNativeStructuralBeamWithWidthControl(
   if (auditMode === 'compact') {
     const beam = executeNativeStructuralBeam(
       context,
+      'beam',
       options.beamWidth,
       options.maxDepth,
       options.maxGroupSize,
@@ -1597,6 +1835,7 @@ export function runNativeStructuralBeamWithWidthControl(
     );
     const width1 = executeNativeStructuralBeam(
       context,
+      'width1',
       1,
       options.maxDepth,
       options.maxGroupSize,
@@ -1607,6 +1846,7 @@ export function runNativeStructuralBeamWithWidthControl(
   }
   const beam = executeNativeStructuralBeam(
     context,
+    'beam',
     options.beamWidth,
     options.maxDepth,
     options.maxGroupSize,
@@ -1615,6 +1855,7 @@ export function runNativeStructuralBeamWithWidthControl(
   );
   const width1 = executeNativeStructuralBeam(
     context,
+    'width1',
     1,
     options.maxDepth,
     options.maxGroupSize,

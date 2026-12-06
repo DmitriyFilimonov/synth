@@ -48,6 +48,7 @@ import {
   type StructuralBeamScreeningReport,
 } from './structural-beam-run';
 import type { ResidualStructuralShapeVariant } from './residual-structural-proposer';
+import type { RunnerProgressSnapshot } from './runner-progress';
 import {
   patchFromStructuralCandidate,
   type StructuralAtomShape,
@@ -255,6 +256,23 @@ function knownAnswerDependencies(
 /** Читает JSON без tolerant fallback, чтобы тест видел повреждение артефакта. */
 async function readJson<T>(path: string): Promise<T> {
   return JSON.parse(await readFile(path, 'utf8')) as T;
+}
+
+/** Убирает только clock-поля; все численные и canonical поля остаются. */
+function comparableScreeningReport(
+  report: StructuralBeamScreeningReport,
+): unknown {
+  return {
+    ...report,
+    createdAt: '<clock>',
+    finishedAt: '<clock>',
+    wallTimeMs: 0,
+    runs: report.runs.map((run) => ({
+      ...run,
+      wallTimeMs: 0,
+      solverWallTimeMs: 0,
+    })),
+  };
 }
 
 /** Возвращает SHA-256 файла для проверки immutable source. */
@@ -679,6 +697,7 @@ test('generic source and separate target produce actual canonical native candida
     join(tree.outDir, 'report.json'),
     join(tree.outDir, 'report.md'),
     join(tree.outDir, 'checkpoint.json'),
+    join(tree.outDir, 'progress.json'),
     join(tree.outDir, 'Known Synthetic', 'seed-1', 'checkpoint.json'),
   ]) {
     assert.equal(existsSync(path), true, path);
@@ -695,6 +714,123 @@ test('generic source and separate target produce actual canonical native candida
     savedReport.runs[0]?.beam.saved.globalDelta,
     run.beam.saved.globalDelta,
   );
+  const progress = await readJson<RunnerProgressSnapshot>(
+    join(tree.outDir, 'progress.json'),
+  );
+  assert.equal(progress.version, 1);
+  assert.equal(progress.event, 'run-completed');
+  assert.equal(progress.slug, 'Known Synthetic');
+  assert.equal(progress.completedSeeds, 1);
+  assert.equal(progress.errors, 0);
+  assert.equal(progress.gatePass, false);
+});
+
+test('failing progress writer preserves real canonical artifacts and report numbers', async (t) => {
+  const root = await createTempRoot();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const tree = await writeSyntheticSeed({ root, seed: 1 });
+  const options = optionsFor(tree);
+  const baseline = await runStructuralBeamScreening(
+    options,
+    knownAnswerDependencies(tree, { progressLogger: () => {} }),
+  );
+  const baselineSaved = await readJson<StructuralBeamScreeningReport>(
+    join(tree.outDir, 'report.json'),
+  );
+  const baselineRun = baseline.runs[0];
+  assert.ok(baselineRun !== undefined);
+  const artifacts = new Map<
+    string,
+    {
+      patch: ArgCreateSynth;
+      samples: Int16Array;
+      proposedPatch: ArgCreateSynth;
+      proposedSamples: Int16Array;
+      history: unknown;
+      audit: unknown;
+      checkpoint: unknown;
+    }
+  >();
+  for (const branch of [baselineRun.beam, baselineRun.width1]) {
+    assert.ok(branch.proposed !== null);
+    artifacts.set(branch.branch, {
+      patch: await readJson<ArgCreateSynth>(branch.patch),
+      samples: readWav(branch.wav).samples,
+      proposedPatch: await readJson<ArgCreateSynth>(
+        branch.proposed.patch,
+      ),
+      proposedSamples: readWav(branch.proposed.wav).samples,
+      history: await readJson<unknown>(branch.history),
+      audit: await readJson<unknown>(branch.audit),
+      checkpoint: await readJson<unknown>(branch.checkpoint),
+    });
+  }
+
+  rmSync(tree.outDir, { recursive: true, force: true });
+  const progressLines: string[] = [];
+  const actual = await runStructuralBeamScreening(
+    options,
+    knownAnswerDependencies(tree, {
+      progressWriter: () => {
+        throw new Error('synthetic progress writer failure');
+      },
+      progressLogger: (line) => progressLines.push(line),
+    }),
+  );
+
+  assert.deepEqual(
+    comparableScreeningReport(actual),
+    comparableScreeningReport(baseline),
+  );
+  const actualSaved = await readJson<StructuralBeamScreeningReport>(
+    join(tree.outDir, 'report.json'),
+  );
+  assert.deepEqual(
+    comparableScreeningReport(actualSaved),
+    comparableScreeningReport(baselineSaved),
+  );
+  assert.equal(existsSync(join(tree.outDir, 'progress.json')), false);
+  assert.ok(progressLines.length > 0);
+  assert.equal(
+    (
+      JSON.parse(
+        progressLines[progressLines.length - 1] ?? '{}',
+      ) as RunnerProgressSnapshot
+    ).event,
+    'run-completed',
+  );
+  const actualRun = actual.runs[0];
+  assert.ok(actualRun !== undefined);
+  for (const branch of [actualRun.beam, actualRun.width1]) {
+    const expected = artifacts.get(branch.branch);
+    assert.ok(expected !== undefined);
+    assert.ok(branch.proposed !== null);
+    assert.deepEqual(
+      await readJson<ArgCreateSynth>(branch.patch),
+      expected.patch,
+    );
+    assert.deepEqual(readWav(branch.wav).samples, expected.samples);
+    assert.deepEqual(
+      await readJson<ArgCreateSynth>(branch.proposed.patch),
+      expected.proposedPatch,
+    );
+    assert.deepEqual(
+      readWav(branch.proposed.wav).samples,
+      expected.proposedSamples,
+    );
+    assert.deepEqual(
+      await readJson<unknown>(branch.history),
+      expected.history,
+    );
+    assert.deepEqual(
+      await readJson<unknown>(branch.audit),
+      expected.audit,
+    );
+    assert.deepEqual(
+      await readJson<unknown>(branch.checkpoint),
+      expected.checkpoint,
+    );
+  }
 });
 
 test('no-op never calls solver/proposer and preserves source patch/WAV and metrics', async (t) => {
