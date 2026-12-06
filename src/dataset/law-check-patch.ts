@@ -1,3 +1,4 @@
+/* eslint-disable no-console */
 /**
  * Проверка одного патча против отношений, выведенных по эталонам.
  *
@@ -27,7 +28,7 @@ import { dualWindowInitVector } from '../dual-window-init-vector';
 import { readWav } from '../read-wav';
 import { SAMPLE_RATE } from '../consts';
 
-interface FeatureOsc {
+export interface FeatureOsc {
   role: 'sustain' | 'transient';
   freqBase: number;
   freqStartToBase: number;
@@ -35,7 +36,7 @@ interface FeatureOsc {
   decaySecToDb?: { db20: number | null };
 }
 
-interface RunFeatures {
+export interface RunFeatures {
   oscillators: FeatureOsc[];
 }
 
@@ -50,41 +51,27 @@ function toLawOsc(o: FeatureOsc): LawOsc {
 }
 
 /**
- * Агрегирует признаки датасета в медианы метрик по сидам таргета.
+ * Агрегирует уже загруженные признаки в медианы метрик по сидам
+ * таргета.
  *
- * @param datasetDir - Каталог датасета с прогонами по сидам
+ * @param targets - Признаки прогонов, сгруппированные по таргетам;
+ *   null пропускается так же, как отсутствующий или битый JSON в
+ *   прямом CLI
  * @returns По одному набору медианных метрик на непустой таргет
  * @remarks Значения null не участвуют в медианах. Доля сильнейшего
  *   sustain-компонента 35–200 Гц и экспонента энтропии энергетических
  *   долей агрегируются независимо по сидам, как остальные метрики.
  */
-async function referenceMetrics(
-  datasetDir: string,
-): Promise<LawMetrics[]> {
+export function referenceMetricsFromFeatures(
+  targets: Array<Array<RunFeatures | null>>,
+): LawMetrics[] {
   const out: LawMetrics[] = [];
-  for (const entry of readdirSync(datasetDir, {
-    withFileTypes: true,
-  })) {
-    if (!entry.isDirectory()) {
-      continue;
-    }
+  for (const features of targets) {
     const runs: LawMetrics[] = [];
-    const slugDir = join(datasetDir, entry.name);
-    for (const seedDir of readdirSync(slugDir, {
-      withFileTypes: true,
-    })) {
-      if (
-        !seedDir.isDirectory() ||
-        !seedDir.name.startsWith('seed-')
-      ) {
-        continue;
-      }
-      const features = await readJsonOrNull<RunFeatures>(
-        join(slugDir, seedDir.name, 'features.json'),
-      );
-      if (features !== null) {
+    for (const feature of features) {
+      if (feature !== null) {
         runs.push(
-          computeLawMetrics(features.oscillators.map(toLawOsc)),
+          computeLawMetrics(feature.oscillators.map(toLawOsc)),
         );
       }
     }
@@ -96,8 +83,65 @@ async function referenceMetrics(
   return out;
 }
 
-/** Считает нарушения патча относительно диапазонов эталонов. */
-function violations(patch: LawMetrics, refs: LawMetrics[]): string[] {
+/**
+ * Читает датасет и агрегирует признаки в медианы метрик по сидам
+ * таргета.
+ *
+ * @param datasetDir - Каталог датасета с прогонами по сидам
+ * @returns По одному набору медианных метрик на непустой таргет
+ * @throws Error если каталог датасета или его таргеты нельзя
+ *   прочитать
+ * @remarks Численная агрегация делегирована
+ *   {@link referenceMetricsFromFeatures}; файловый обход сохраняет
+ *   прежнее терпимое отношение к отсутствующим и повреждённым
+ *   features.json.
+ */
+export async function referenceMetrics(
+  datasetDir: string,
+): Promise<LawMetrics[]> {
+  const targets: Array<Array<RunFeatures | null>> = [];
+  for (const entry of readdirSync(datasetDir, {
+    withFileTypes: true,
+  })) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    const features: Array<RunFeatures | null> = [];
+    const slugDir = join(datasetDir, entry.name);
+    for (const seedDir of readdirSync(slugDir, {
+      withFileTypes: true,
+    })) {
+      if (
+        !seedDir.isDirectory() ||
+        !seedDir.name.startsWith('seed-')
+      ) {
+        continue;
+      }
+      features.push(
+        await readJsonOrNull<RunFeatures>(
+          join(slugDir, seedDir.name, 'features.json'),
+        ),
+      );
+    }
+    targets.push(features);
+  }
+  return referenceMetricsFromFeatures(targets);
+}
+
+/**
+ * Возвращает диагностические сообщения о выходе метрик патча за
+ * эталонные диапазоны.
+ *
+ * @param patch - Метрики проверяемого патча
+ * @param refs - Медианные метрики эталонных таргетов
+ * @returns Сообщения о нарушениях в порядке проверяемых отношений
+ * @remarks Пустой массив не означает PASS и не подтверждает качество
+ *   патча или сам закон.
+ */
+export function violations(
+  patch: LawMetrics,
+  refs: LawMetrics[],
+): string[] {
   const bad: string[] = [];
   const values = (get: (m: LawMetrics) => number | null): number[] =>
     refs.map(get).filter((v): v is number => v !== null);
@@ -146,20 +190,34 @@ function violations(patch: LawMetrics, refs: LawMetrics[]): string[] {
   return bad;
 }
 
-/** Переводит патч в признаки осцилляторов по ролям из init-вектора. */
-function patchToLawOscs(
+/**
+ * Переводит патч в признаки осцилляторов по ролям из init-вектора.
+ *
+ * @param patch - Конфигурация синтезатора
+ * @param wavPath - Исходный WAV для классификации ролей;
+ *   используется, если не переданы уже разобранные отсчёты
+ * @param wavSamples - Уже разобранные отсчёты исходного WAV; имеют
+ *   приоритет над wavPath и исключают повторное чтение файла
+ * @param logInit - Печатать сводку init-вектора; по умолчанию true
+ * @returns Признаки включённых осцилляторов в исходном порядке слотов
+ * @throws Error если выбранный WAV нельзя прочитать или разобрать
+ * @remarks Без wavPath и wavSamples роль определяется длительностью
+ *   огибающей: короткая огибающая обозначает transient.
+ */
+export function patchToLawOscs(
   patch: ArgCreateSynth,
   wavPath?: string,
+  wavSamples?: Int16Array,
+  logInit: boolean = true,
 ): LawOsc[] {
   // Роли определяются по init-слотам, как в датасете. Если WAV не
   // дан, считаем по длительности огибающей: короткая — transient.
   let init: number[] | null = null;
-  if (wavPath !== undefined) {
-    init = dualWindowInitVector(
-      readWav(wavPath).samples,
-      SAMPLE_RATE,
-      50,
-    );
+  const samples =
+    wavSamples ??
+    (wavPath !== undefined ? readWav(wavPath).samples : undefined);
+  if (samples !== undefined) {
+    init = dualWindowInitVector(samples, SAMPLE_RATE, 50, logInit);
   }
   const out: LawOsc[] = [];
   patch.oscillators.forEach((group, index) => {
@@ -211,7 +269,9 @@ async function main(): Promise<void> {
   console.log(JSON.stringify({ metrics, violations: bad }, null, 2));
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  void main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}

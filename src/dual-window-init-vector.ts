@@ -226,13 +226,18 @@ const SUSTAIN_BUDGET_FRACTION = 0.6;
  * @param samples - Target signal samples (int16)
  * @param sampleRate - Sample rate in Hz
  * @param maxOscillators - Total oscillator budget (default MAX_OSCILLATORS)
+ * @param log - Whether to print init diagnostics (default true)
  * @returns Normalized parameter vector of length
  *   `maxOscillators * OSC_PARAMS_PER_OSCILLATOR`
+ * @remarks `log=false` отключает только diagnostics lines. Known-answer
+ *   проверка сравнивает каждый элемент через `Object.is`: вектор, флаги
+ *   и диапазон остаются побитово теми же.
  */
 export const dualWindowInitVector = (
   samples: Int16Array,
   sampleRate: number,
   maxOscillators: number = MAX_OSCILLATORS,
+  log: boolean = true,
 ): number[] => {
   const totalSamples = samples.length;
   const effectiveDurationSec = computeEffectiveDuration(
@@ -380,9 +385,11 @@ export const dualWindowInitVector = (
     });
   }
 
-  console.log(
-    `Dual-window init: ${allSustain.length} sustain + ${allTransient.length} transient oscillators (effectiveDur=${effectiveDurationSec.toFixed(3)}s, transientDur=${transientDurationSec.toFixed(3)}s)`,
-  );
+  if (log) {
+    console.log(
+      `Dual-window init: ${allSustain.length} sustain + ${allTransient.length} transient oscillators (effectiveDur=${effectiveDurationSec.toFixed(3)}s, transientDur=${transientDurationSec.toFixed(3)}s)`,
+    );
+  }
 
   // ==============================
   // 5. Amplitude calibration
@@ -500,9 +507,11 @@ export const dualWindowInitVector = (
     vector[offset + 8] = ampEnvSlopeNorm;
     vector[offset + 9] = startLevelNorm;
 
-    console.log(
-      `  Osc[${i}] ${osc.kind}: ${osc.freqBase.toFixed(1)}Hz amp=${startLevelClamped.toFixed(4)} dur=${osc.ampEnvDurationSec.toFixed(3)}s slope=${osc.ampEnvSlope.toFixed(1)}`,
-    );
+    if (log) {
+      console.log(
+        `  Osc[${i}] ${osc.kind}: ${osc.freqBase.toFixed(1)}Hz amp=${startLevelClamped.toFixed(4)} dur=${osc.ampEnvDurationSec.toFixed(3)}s slope=${osc.ampEnvSlope.toFixed(1)}`,
+      );
+    }
   }
 
   return vector;
