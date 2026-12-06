@@ -16,6 +16,10 @@
   Recovery наблюдает ровно одна automation.
 - Этап 1 выполнен. `master` и аннотированный тег `v1.19.0` опубликованы;
   automatic onset discovery влит.
+- Текущий релиз — `v1.20.0`: carrier-контроли, diagnostic recovery,
+  runner progress, enhance-packager и law diagnostics объединены. Полный
+  набор `b74f70b` завершил 556/556, обе сборки и Prettier прошли, ESLint
+  дал 0 errors. Релиз не меняет NO GO и открытые Q1–Q5.
 - Carrier modulation реализован и проверен на ревизии `29a76ce`.
   Полный набор завершил 504/504, backend/web build и статические проверки
   прошли. После обоих real-контролей ветка перебазирована и влита в `master`

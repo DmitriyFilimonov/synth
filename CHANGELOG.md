@@ -2,6 +2,14 @@
 
 Формат: что изменилось, как проверено, какие ограничения. Теги в git аннотированные и дублируют краткое описание на русском.
 
+## v1.20.0 — carrier-контроль, наблюдаемость и протоколы проверки
+
+**Что.** Синтезатор принимает optional `ampEnv.quadrature`; отсутствие поля сохраняет прежний PCM. Offline carrier-proposer и audit проверяют модуляцию низких носителей без подключения production. Structural runner печатает события candidate и атомарно обновляет `progress.json`, не меняя W или gate. Recovery-скрипт восстанавливает blind WAV/jobs как диагностику, а UI скрывает служебный нулевой suppression. Новый enhance-packager строит только пары исходник/enhance с ответом «оба непригодны». Law-screening собирает метрики четырёх match-сидов и SHA всех входов, но не выдаёт score или ярлык плохой бочки. Quiet init меняет только логи.
+
+**Проверки.** Полный набор `b74f70b` завершил 556/556 без fail/cancelled/skipped за 21:32.45; backend/web build и Prettier прошли, ESLint дал 0 errors и 68 прежних warnings. Candidate observer прошёл 39 targeted tests и real no-op, enhance-packager — 25 synthetic tests, law-runner и quiet parity — 26 targeted tests. Независимый verifier перерендерил 16 saved carrier patch/WAV. Default PCM совпал в 159160 differential-сравнениях, а quiet init побитово повторил vector и diagnostics.
+
+**Реальные результаты и ограничения.** Carrier water_15 дал mean Δglobal +0.537374 п.п. и residual RMS reduction 10.313504%, BOg — +1.135977 п.п. и 6.540045%; оба gate NO GO. Лучший global — 96.102188% на water_15 и 85.765875% на BOg, поэтому цель 98% не достигнута, а направление закрыто как основная ставка. Старый match-пакет отозван как Q5; mapping не открывался, голосов нет. Q4 отложен, потому что пользователю не хватило контекста вопроса. Новые свободные WAV проходят только match-only screening: accepted law, `poorKick`, enhance-jobs и Q1–Q5 verdict отсутствуют. Четыре сида остаются одним звуком, а manifest-attestation не доказывает независимость или production-происхождение.
+
 ## v1.19.0 — automatic onset discovery и слепой турнир water_15
 
 **Что.** Automatic structural search теперь сам строит delayed K1/K2 proposals из pursuit dictionary, ранжирует слоты, уточняет onset, огибающую и частоту и сохраняет paired zero control. Measured ledger ограничивает raw-анализ и native exact solver общим W. Отдельный discovery audit проверяет provenance, paired identity и лимиты candidates. Q5-packager создаёт четыре сбалансированные слепые пары, а `parseWav(Buffer)` связывает разбор PCM, SHA-256 и копирование одних и тех же байтов. Production match/enhance/API не подключены.

@@ -2,6 +2,12 @@
 
 Здесь я фиксирую, что сделано и почему. Пишу по датам, от свежего к старому внутри дня. Цель — чтобы по журналу можно было повторить шаги из любого тега.
 
+## 2026-12-06: v1.20.0 объединяет инфраструктуру проверок
+
+Код `b74f70b` объединяет carrier quadrature и закрытые real-контроли, diagnostic blind recovery, candidate progress, enhance listening packager и four-seed law diagnostics. Полный набор завершил 556/556 без fail/cancelled/skipped за 21:32.45, maximum RSS 412164 КБ, exit 0. Backend/web build и Prettier прошли, полный ESLint дал 0 errors и 68 прежних warnings. Повторные ревизии observer, enhance-packager, law-runner и quiet init дали PASS. Версия пакета поднята до 1.20.0, CHANGELOG фиксирует ограничения; аннотированный тег публикуется одним шагом с master.
+
+Релиз не закрывает цели качества. Carrier получил NO GO на обоих таргетах, 98% не достигнуто. Q4 отложен из-за недостатка контекста, Q5-голосов и настоящих enhance-jobs нет. Новые Colombo/Synth файлы ещё проходят match-only screening, а BOg recovery и последующий water structural v2 остаются отдельными обязательными численными пунктами. Пороги и W после результатов не менялись.
+
 ## 2026-12-06: Carrier modulation получил NO GO, Q5-протокол исправлен
 
 Carrier modulation доведён до ревизии `29a76ce` поверх `v1.19.0` и отправлен в `feat/carrier-modulation`. Полный набор завершил 504/504 без fail/cancelled/skipped за 15:11.55, backend/web build, Prettier и ESLint прошли; новых lint-ошибок нет. Декомпозиционная ревизия после исправлений дала 12 PASS без WARN/FAIL, JSDoc дополнен. Рефакторинг renderer проверен против `16fbecd` на 159160 отсчётах в legacy/integral с точным совпадением. Synthetic native known-answer даёт modulated 99.624% против stationary 50.470%, но это только механический контроль.
