@@ -14,12 +14,13 @@ import { renderForTarget, renderGroup } from './quadrature-refit';
 import {
   createResidualStructuralProposer,
   createResidualStructuralProposerSession,
+  createEmptyResidualStructuralWork,
   DEFAULT_RESIDUAL_STRUCTURAL_SHAPE_VARIANTS,
+  RESIDUAL_STRUCTURAL_WORK_CATEGORIES,
   type ResidualStructuralProposerOptions,
   type ResidualStructuralProposerSession,
   type ResidualStructuralProposerSnapshot,
   type ResidualStructuralShapeVariant,
-  type ResidualStructuralWorkBreakdown,
 } from './residual-structural-proposer';
 import {
   patchFromStructuralCandidate,
@@ -164,11 +165,7 @@ function knownShape(index: number): StructuralAtomShape {
 function assertLedgerSum(
   snapshot: ResidualStructuralProposerSnapshot,
 ): void {
-  const categories: Exclude<
-    keyof ResidualStructuralWorkBreakdown,
-    'total'
-  >[] = ['residual', 'window', 'fft', 'peaks', 'shapes', 'slots'];
-  const sum = categories.reduce(
+  const sum = RESIDUAL_STRUCTURAL_WORK_CATEGORIES.reduce(
     (total, category) => total + snapshot.categories[category],
     0,
   );
@@ -314,6 +311,36 @@ test('option validation rejects invalid peak and group limits before analysis', 
   }
 });
 
+test('pursuit-onset options reject injections and invalid onset grids', () => {
+  const cases: [ResidualStructuralProposerOptions, RegExp][] = [
+    [
+      withOptions({ searchStrategy: 'invalid' as 'legacy-fft' }),
+      /search strategy/,
+    ],
+    [withOptions({ onsetMaxSamples: -1 }), /onsetMaxSamples/],
+    [withOptions({ onsetMaxSamples: 1.5 }), /onsetMaxSamples/],
+    [withOptions({ onsetMaxSamples: 22051 }), /onsetMaxSamples/],
+    [
+      withOptions({ onsetCoarseStepSamples: 0 }),
+      /onsetCoarseStepSamples/,
+    ],
+    [
+      withOptions({ onsetCoarseStepSamples: 22051 }),
+      /onsetCoarseStepSamples/,
+    ],
+    [
+      withOptions({
+        searchStrategy: 'pursuit-onset',
+        injectedCandidates: [{ slots: [0], shapes: [knownShape(0)] }],
+      }),
+      /requires empty injectedCandidates/,
+    ],
+  ];
+  for (const [options, message] of cases) {
+    assertOptionsFailBeforeSession(options, message);
+  }
+});
+
 test('option validation covers every structural shape variant field', () => {
   const cases: {
     field: string;
@@ -419,15 +446,7 @@ test('valid session setup performs no unreported proposer analysis', () => {
   assert.deepEqual(session.snapshot(), {
     calls: 0,
     cost: 0,
-    categories: {
-      residual: 0,
-      window: 0,
-      fft: 0,
-      peaks: 0,
-      shapes: 0,
-      slots: 0,
-      total: 0,
-    },
+    categories: createEmptyResidualStructuralWork(),
   });
 });
 
@@ -561,8 +580,12 @@ test('injected K=20 remains a group and is not rejected by automatic group setti
   }
   assert.equal(result.candidates.length, 1);
   assert.equal(result.candidates[0]?.shapes.length, 20);
-  assert.deepEqual(result.candidates[0], proposal);
-  assert.notEqual(result.candidates[0], proposal);
+  const candidate = result.candidates[0];
+  assert.ok(candidate !== undefined);
+  assert.deepEqual(candidate.slots, proposal.slots);
+  assert.deepEqual(candidate.shapes, proposal.shapes);
+  assert.equal(candidate.origin, 'injected');
+  assert.notEqual(candidate, proposal);
   assert.ok(result.cost > 0);
 });
 
@@ -873,6 +896,9 @@ test('native measured session drives the real evaluator and preserves zero optio
   const expansion = result.expansions[0];
   assert.ok(expansion !== undefined);
   assert.ok(expansion.cost <= expansion.estimatedWork);
+  const evaluated = result.history[0];
+  assert.ok(evaluated !== undefined);
+  assert.equal(evaluated.proposal.origin, 'injected');
   const selected = result.patch.oscillators[0];
   assert.ok(selected !== undefined);
   assert.equal('delay' in selected.osc, false);
@@ -963,6 +989,7 @@ test('automatic FFT shape improves a known target through the native evaluator w
   const evaluated = result.history[0];
   assert.ok(evaluated !== undefined);
   assert.deepEqual(evaluated.proposal.slots, [0]);
+  assert.equal(evaluated.proposal.origin, 'legacy-fft');
   const proposedShape = evaluated.proposal.shapes[0];
   assert.ok(proposedShape !== undefined);
   assert.ok(

@@ -4,8 +4,12 @@
  * полные формы; коэффициенты заново решает native evaluator.
  */
 import { MAX_OSCILLATORS } from '../synth';
+import type { AtomDescription } from './matching-pursuit';
 import type { NativeStructuralProposal } from './native-structural-beam';
-import { structuralAtomShapeKey } from './structural-atom';
+import {
+  structuralAtomShapeKey,
+  type StructuralAtomShape,
+} from './structural-atom';
 
 /** Парный known-answer вход одного сида для root-only native replay. */
 export interface ResidualOnsetReplaySeed {
@@ -93,6 +97,45 @@ function requireSlots(value: unknown, label: string): number[] {
   return slots;
 }
 
+/** Числовые поля общего pursuit-описания, нужные native atom. */
+export type StructuralShapeDescription = Pick<
+  AtomDescription,
+  | 'frequency'
+  | 'freqStart'
+  | 'duration'
+  | 'slope'
+  | 'oscDuration'
+  | 'oscSlope'
+>;
+
+/**
+ * Переводит общее pursuit-описание в полную native-форму и проверяет нормы.
+ *
+ * @param description - Частоты, sweep и обе огибающие без fitted level/phase
+ * @param delaySamples - Абсолютный onset от начала PCM
+ * @returns Независимая форма с нулевой attack и выключенным hardStop
+ * @throws Error если любое поле выходит за нормы синтезатора
+ */
+export function structuralShapeFromDescription(
+  description: StructuralShapeDescription,
+  delaySamples: number,
+): StructuralAtomShape {
+  const shape: StructuralAtomShape = {
+    freqBase: description.frequency,
+    freqStart: description.freqStart,
+    oscDuration: description.oscDuration,
+    oscSlope: description.oscSlope,
+    ampDuration: description.duration,
+    ampEndLevel: 0.001,
+    ampSlope: description.slope,
+    delaySamples,
+    attackSamples: 0,
+    hardStop: false,
+  };
+  structuralAtomShapeKey(shape);
+  return shape;
+}
+
 /** Переносит все нелинейные поля AtomDescription в native shape. */
 function requireShape(
   atomValue: unknown,
@@ -112,8 +155,8 @@ function requireShape(
     0,
     Number.MAX_SAFE_INTEGER,
   );
-  const shape = {
-    freqBase: requireNumber(
+  const parsedDescription = {
+    frequency: requireNumber(
       description.frequency,
       `${label}.description.frequency`,
     ),
@@ -129,20 +172,19 @@ function requireShape(
       description.oscSlope,
       `${label}.description.oscSlope`,
     ),
-    ampDuration: requireNumber(
+    duration: requireNumber(
       description.duration,
       `${label}.description.duration`,
     ),
-    ampEndLevel: 0.001,
-    ampSlope: requireNumber(
+    slope: requireNumber(
       description.slope,
       `${label}.description.slope`,
     ),
-    delaySamples,
-    attackSamples: 0,
-    hardStop: false,
   };
-  structuralAtomShapeKey(shape);
+  const shape = structuralShapeFromDescription(
+    parsedDescription,
+    delaySamples,
+  );
   return {
     shape,
     zeroKey: structuralAtomShapeKey({ ...shape, delaySamples: 0 }),

@@ -67,13 +67,23 @@ export interface NativeStructuralCompactHistoryEntry {
   canonicalWork: NativeStructuralEvaluation['canonicalWork'];
 }
 
-/** Клонирует только маленькие proposal shapes и slot indices. */
+/**
+ * Клонирует маленькие proposal shapes, slot indices и optional origin.
+ *
+ * @param proposal - Полный или уже compact proposal
+ * @returns Независимый proposal без ссылок на входные slots и shapes
+ * @remarks Сохраняет заданный origin для provenance audit. Если origin не
+ *   задан, не материализует поле и сохраняет прежнюю compact JSON-форму.
+ */
 function compactProposal(
   proposal: NativeStructuralProposal,
 ): NativeStructuralProposal {
   return {
     slots: [...proposal.slots],
     shapes: proposal.shapes.map((shape) => ({ ...shape })),
+    ...(proposal.origin === undefined
+      ? {}
+      : { origin: proposal.origin }),
   };
 }
 

@@ -27,12 +27,14 @@ import {
   type PhaseModel,
 } from '../synth';
 import type { WaveformBand, WaveformRegion } from '../waveform-bands';
-import { assertPatchMatchesWav } from './beat-transfer-run';
 import {
-  fitQuadratureBlock,
-  rankSlotSets,
-  type SlotSetChoice,
-} from './block-pursuit';
+  fitAtomCandidate as fitCandidate,
+  isBetterRawAtomCandidate as betterRawCandidate,
+  scanAtomOnsets as scanPureAtomOnsets,
+  type FittedAtomCandidate as FittedCandidate,
+} from './atom-onset-scan';
+import { assertPatchMatchesWav } from './beat-transfer-run';
+import { rankSlotSets, type SlotSetChoice } from './block-pursuit';
 import {
   buildContributions,
   buildPursuitDictionary,
@@ -73,21 +75,6 @@ export const ONSET_ORACLE_REGIONS: readonly WaveformRegion[] = [
   { name: 'body', startSec: 0.1, endSec: 0.2 },
   { name: 'tail', startSec: 0.2, endSec: 0.45 },
 ];
-
-interface OnsetBasis {
-  description: AtomDescription;
-  delaySamples: number;
-  sine: Float64Array;
-  cosine: Float64Array;
-}
-
-interface FittedCandidate {
-  mode: CandidateMode;
-  slots: number[];
-  atoms: OnsetBasis[];
-  fits: QuadratureFit[];
-  rawRss: number;
-}
 
 interface ExactEvaluation {
   candidate: FittedCandidate;
@@ -341,106 +328,6 @@ export function renderDelayedGroup(arg: {
   return result;
 }
 
-function shiftBasis(
-  source: Float64Array,
-  delaySamples: number,
-): Float64Array {
-  const shifted = new Float64Array(source.length);
-  shifted.set(
-    source.subarray(0, source.length - delaySamples),
-    delaySamples,
-  );
-  return shifted;
-}
-
-function candidateRss(arg: {
-  target: ArrayLike<number>;
-  rawWithout: Float64Array;
-  atoms: OnsetBasis[];
-  fits: QuadratureFit[];
-}): number {
-  let rss = 0;
-  for (let index = 0; index < arg.target.length; index += 1) {
-    let generated = arg.rawWithout[index] ?? 0;
-    for (
-      let atomIndex = 0;
-      atomIndex < arg.atoms.length;
-      atomIndex += 1
-    ) {
-      const atom = arg.atoms[atomIndex];
-      const fit = arg.fits[atomIndex];
-      if (atom === undefined || fit === undefined) {
-        continue;
-      }
-      generated +=
-        fit.sineCoefficient * (atom.sine[index] ?? 0) +
-        fit.cosineCoefficient * (atom.cosine[index] ?? 0);
-    }
-    const residual =
-      (arg.target[index] ?? 0) / MAX_AMPLITUDE_16_BIT_WAV_ENCODED -
-      generated;
-    rss += residual * residual;
-  }
-  return rss;
-}
-
-function fitCandidate(arg: {
-  mode: CandidateMode;
-  slots: number[];
-  atoms: OnsetBasis[];
-  target: ArrayLike<number>;
-  rawWithout: Float64Array;
-}): FittedCandidate | null {
-  const basis = arg.atoms.flatMap((atom) => [atom.sine, atom.cosine]);
-  const fits = fitQuadratureBlock({
-    basis,
-    target: arg.target,
-    rawWithout: arg.rawWithout,
-  });
-  if (fits === null) {
-    return null;
-  }
-  const rawRss = candidateRss({
-    target: arg.target,
-    rawWithout: arg.rawWithout,
-    atoms: arg.atoms,
-    fits,
-  });
-  return Number.isFinite(rawRss)
-    ? {
-        mode: arg.mode,
-        slots: arg.slots,
-        atoms: arg.atoms,
-        fits,
-        rawRss,
-      }
-    : null;
-}
-
-function betterRawCandidate(
-  candidate: FittedCandidate | null,
-  best: FittedCandidate | null,
-): boolean {
-  if (candidate === null) {
-    return false;
-  }
-  if (best === null || candidate.rawRss < best.rawRss - 1e-15) {
-    return true;
-  }
-  if (Math.abs(candidate.rawRss - best.rawRss) > 1e-15) {
-    return false;
-  }
-  const candidateDelay = candidate.atoms.reduce(
-    (sum, atom) => sum + atom.delaySamples,
-    0,
-  );
-  const bestDelay = best.atoms.reduce(
-    (sum, atom) => sum + atom.delaySamples,
-    0,
-  );
-  return candidateDelay < bestDelay;
-}
-
 /**
  * Сканирует onset одного атома и сравнивает его с нулевой задержкой.
  *
@@ -462,148 +349,7 @@ export function scanAtomOnsets(arg: {
   maxOnsetSamples?: number;
   coarseStepSamples?: number;
 }): AtomOnsetScan {
-  if (
-    arg.target.length === 0 ||
-    arg.target.length !== arg.rawWithout.length
-  ) {
-    throw new Error(
-      'target и rawWithout должны иметь одну ненулевую длину',
-    );
-  }
-  const maximum = arg.maxOnsetSamples ?? DEFAULT_MAX_ONSET_SAMPLES;
-  const coarseStep =
-    arg.coarseStepSamples ?? DEFAULT_COARSE_STEP_SAMPLES;
-  if (!Number.isInteger(maximum) || maximum < 0) {
-    throw new Error(
-      'maxOnsetSamples должен быть целым и неотрицательным',
-    );
-  }
-  if (!Number.isInteger(coarseStep) || coarseStep < 1) {
-    throw new Error(
-      'coarseStepSamples должен быть положительным целым',
-    );
-  }
-  const sampleCount = arg.target.length;
-  const maxDelay = Math.min(
-    sampleCount - 1,
-    maximum,
-    Math.max(0, Math.floor(arg.usefulEnd)),
-  );
-  const template = {
-    description: arg.description,
-    sine: renderDelayedGroup({
-      group: groupForBasis(arg.description, 0),
-      sampleCount,
-      phaseModel: arg.phaseModel,
-    }),
-    cosine: renderDelayedGroup({
-      group: groupForBasis(arg.description, Math.PI / 2),
-      sampleCount,
-      phaseModel: arg.phaseModel,
-    }),
-  };
-  const zeroAtom: OnsetBasis = {
-    description: arg.description,
-    delaySamples: 0,
-    sine: template.sine,
-    cosine: template.cosine,
-  };
-  const zero = fitCandidate({
-    mode: 'K1',
-    slots: [],
-    atoms: [zeroAtom],
-    target: arg.target,
-    rawWithout: arg.rawWithout,
-  });
-  let delayed: FittedCandidate | null = null;
-  let bestCoarse: FittedCandidate | null = null;
-  let bestCoarseDelay = 0;
-  let onsetEvaluations = 1;
-  let quadratureFitEvaluations = 1;
-  let basisRenders = 2;
-  const tried = new Set<number>([0]);
-  const evaluateDelay = (
-    delaySamples: number,
-    coarse: boolean,
-  ): void => {
-    if (
-      delaySamples <= 0 ||
-      delaySamples > maxDelay ||
-      tried.has(delaySamples)
-    ) {
-      return;
-    }
-    tried.add(delaySamples);
-    const atom: OnsetBasis = {
-      description: arg.description,
-      delaySamples,
-      sine: shiftBasis(template.sine, delaySamples),
-      cosine: shiftBasis(template.cosine, delaySamples),
-    };
-    basisRenders += 2;
-    onsetEvaluations += 1;
-    quadratureFitEvaluations += 1;
-    const candidate = fitCandidate({
-      mode: 'K1',
-      slots: [],
-      atoms: [atom],
-      target: arg.target,
-      rawWithout: arg.rawWithout,
-    });
-    if (betterRawCandidate(candidate, delayed)) {
-      delayed = candidate;
-    }
-    if (coarse && betterRawCandidate(candidate, bestCoarse)) {
-      bestCoarse = candidate;
-      bestCoarseDelay = delaySamples;
-    }
-  };
-  for (
-    let delay = coarseStep;
-    delay <= maxDelay;
-    delay += coarseStep
-  ) {
-    evaluateDelay(delay, true);
-  }
-  if (maxDelay > 0) {
-    evaluateDelay(maxDelay, true);
-  }
-  if (bestCoarseDelay > 0) {
-    const start = Math.max(1, bestCoarseDelay - coarseStep);
-    const end = Math.min(maxDelay, bestCoarseDelay + coarseStep);
-    for (let delay = start; delay <= end; delay += 1) {
-      evaluateDelay(delay, false);
-    }
-  }
-  return {
-    zero,
-    delayed,
-    onsetEvaluations,
-    quadratureFitEvaluations,
-    basisRenders,
-  };
-}
-
-function groupForBasis(
-  description: AtomDescription,
-  phase: number,
-): OscillatorGroup {
-  return {
-    osc: {
-      on: true,
-      freqBase: description.frequency,
-      freqStart: description.freqStart,
-      duration: description.oscDuration,
-      slope: description.oscSlope,
-      phase,
-    },
-    ampEnv: {
-      startLevel: 1,
-      endLevel: 0.001,
-      duration: description.duration,
-      slope: description.slope,
-    },
-  };
+  return scanPureAtomOnsets(arg);
 }
 
 /**

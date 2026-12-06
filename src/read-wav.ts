@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-interface ReadWavResult {
+export interface ReadWavResult {
   samples: Int16Array;
   sampleRate: number;
   bitsPerSample: number;
@@ -8,17 +8,16 @@ interface ReadWavResult {
 }
 
 /**
- * Читает монофонический 16-битный PCM WAV в Int16Array.
+ * Разбирает монофонический 16-битный PCM WAV из уже прочитанных байтов.
  *
- * @param filePath - Путь к WAV-файлу
+ * @param buffer - Полный WAV Buffer; функция не обращается к файловой системе
  * @returns Сэмплы, частоту дискретизации, разрядность и число каналов
- * @throws Error если файл недоступен, не содержит нужных RIFF-чанков
- *   или не соответствует формату mono PCM 16 bit
- * @remarks DataView ограничен смещением и длиной Buffer, поэтому разбор
- *   не затрагивает соседние байты общего пула Node.js.
+ * @throws Error если байты не содержат нужных RIFF-чанков или формат не mono PCM 16 bit
+ * @remarks DataView ограничен смещением и длиной Buffer, поэтому разбор не
+ *   затрагивает соседние байты общего пула Node.js. Caller может использовать
+ *   тот же Buffer для SHA-256 и точного копирования без второго чтения файла.
  */
-export const readWav = (filePath: string): ReadWavResult => {
-  const buffer = readFileSync(filePath);
+export const parseWav = (buffer: Buffer): ReadWavResult => {
   const view = new DataView(
     buffer.buffer,
     buffer.byteOffset,
@@ -96,3 +95,13 @@ export const readWav = (filePath: string): ReadWavResult => {
 
   return { samples, sampleRate, bitsPerSample, numChannels };
 };
+
+/**
+ * Читает WAV один раз и передаёт те же байты в `parseWav`.
+ *
+ * @param filePath - Путь к WAV-файлу
+ * @returns Разобранные mono PCM 16 bit samples и metadata
+ * @throws Error если файл недоступен или байты не проходят WAV-проверки
+ */
+export const readWav = (filePath: string): ReadWavResult =>
+  parseWav(readFileSync(filePath));

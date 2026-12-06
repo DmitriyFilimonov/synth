@@ -110,6 +110,14 @@ export interface NativeStructuralParent extends NativeStructuralState {
 }
 
 /**
+ * Помечает, как proposer построил candidate: legacy FFT, automatic onset
+ * discovery или known-answer injection. Поле служит только post-hoc audit
+ * и не участвует в candidate key, ordering, solver или PCM.
+ */
+export type NativeStructuralProposalOrigin =
+  'legacy-fft' | 'pursuit-onset' | 'injected';
+
+/**
  * Одна группа полных native-форм; коэффициенты решает evaluator.
  * Слот может продолжить patch с индекса `parent.patch.oscillators.length`;
  * пропуск в appended-диапазоне отклоняется до basis render и solver.
@@ -117,6 +125,11 @@ export interface NativeStructuralParent extends NativeStructuralState {
 export interface NativeStructuralProposal {
   slots: readonly number[];
   shapes: readonly StructuralAtomShape[];
+  /**
+   * Сохраняет источник proposal в full и compact history. Старые stateless
+   * proposals могут не задавать поле; native тогда сохраняет `undefined`.
+   */
+  origin?: NativeStructuralProposalOrigin;
 }
 
 /**
@@ -774,7 +787,18 @@ function prepareNativeStructuralRoot(arg: {
   };
 }
 
-/** Клонирует proposal и проверяет slots/формы до любого dense или PCM render. */
+/**
+ * Клонирует proposal и проверяет slots и формы до dense или PCM render.
+ *
+ * @param proposal - Исходные slots, shapes и optional provenance
+ * @param parent - Canonical parent, от которого строится candidate key
+ * @param context - Подготовленные target и численные пределы evaluator
+ * @returns Generic beam candidate с conservative evaluator work estimate
+ * @throws Error если origin, dimensions, slots или atom shapes невалидны
+ * @remarks Копирует заданный origin в candidate value и history, но не
+ *   добавляет его в key или order token. Поэтому provenance не меняет
+ *   dedup, ordering, число solver calls или PCM.
+ */
 function prepareNativeStructuralProposal(
   proposal: NativeStructuralProposal,
   parent: NativeStructuralNode,
@@ -782,6 +806,15 @@ function prepareNativeStructuralProposal(
 ): StructuralBeamCandidate<NativeStructuralProposal> {
   const slots = [...proposal.slots];
   const shapes = proposal.shapes.map((shape) => ({ ...shape }));
+  const origin = proposal.origin;
+  if (
+    origin !== undefined &&
+    origin !== 'legacy-fft' &&
+    origin !== 'pursuit-onset' &&
+    origin !== 'injected'
+  ) {
+    throw new Error('Invalid native structural proposal origin');
+  }
   const atomCount = slots.length;
   if (
     atomCount < 1 ||
@@ -828,7 +861,11 @@ function prepareNativeStructuralProposal(
   const candidate: StructuralBeamCandidate<NativeStructuralProposal> =
     {
       key,
-      value: { slots, shapes },
+      value: {
+        slots,
+        shapes,
+        ...(origin === undefined ? {} : { origin }),
+      },
       groupSize: atomCount,
       estimatedWork:
         estimateStructuralCandidateWork({

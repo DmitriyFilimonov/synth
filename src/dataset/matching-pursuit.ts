@@ -31,6 +31,41 @@ import {
 
 export type OscillatorGroup = ArgCreateSynth['oscillators'][number];
 export type SearchWindow = 'attack' | 'early' | 'full';
+/** Dictionary читает только конец полезной зоны, не RMS-маску метрики. */
+export type PursuitDictionaryZone = Pick<UsefulZone, 'end'>;
+
+/** Фактические категории работы общего pursuit-словаря. */
+export type PursuitDictionaryWorkCategory =
+  | 'window'
+  | 'fft'
+  | 'peaks'
+  | 'waves'
+  | 'envelopes'
+  | 'localFit'
+  | 'sweepBasis'
+  | 'sweepSearch'
+  | 'shortlist';
+
+/**
+ * Получает измеренную работу словаря без изменения его shortlist.
+ * Без observer словарь сохраняет прежний численный путь.
+ *
+ * @param category - Окно, FFT, peaks, waves, fit, sweep или shortlist
+ * @param count - Число операций в переданной категории
+ */
+export type PursuitDictionaryWorkObserver = (
+  category: PursuitDictionaryWorkCategory,
+  count: number,
+) => void;
+
+/** Сообщает фактические операции только при включённом измерении. */
+function reportPursuitWork(
+  observer: PursuitDictionaryWorkObserver | undefined,
+  category: PursuitDictionaryWorkCategory,
+  count = 1,
+): void {
+  observer?.(category, count);
+}
 
 interface ResidualPeak {
   frequency: number;
@@ -107,7 +142,7 @@ const MAX_EXACT_CANDIDATES = 16;
 /** Возвращает границы трёх окон поиска в отсчётах. */
 function searchWindows(
   sampleCount: number,
-  zone: UsefulZone,
+  zone: PursuitDictionaryZone,
 ): { name: SearchWindow; end: number; separationHz: number }[] {
   const last = Math.max(1, Math.min(sampleCount, zone.end));
   return [
@@ -132,14 +167,17 @@ function searchWindows(
 function paddedResidualWindow(
   residual: Float64Array,
   end: number,
+  work?: PursuitDictionaryWorkObserver,
 ): Float64Array {
   const padded = new Float64Array(SEARCH_FFT_SIZE);
+  reportPursuitWork(work, 'window', SEARCH_FFT_SIZE);
   for (let index = 0; index < end; index += 1) {
     const weight =
       end <= 1
         ? 1
         : 0.5 - 0.5 * Math.cos((2 * Math.PI * index) / (end - 1));
     padded[index] = (residual[index] ?? 0) * weight;
+    reportPursuitWork(work, 'window');
   }
   return padded;
 }
@@ -148,13 +186,19 @@ function paddedResidualWindow(
 function peaksInWindow(
   residual: Float64Array,
   window: { name: SearchWindow; end: number; separationHz: number },
+  work?: PursuitDictionaryWorkObserver,
 ): ResidualPeak[] {
   if (window.end < 16) {
     return [];
   }
   const { magnitudes, fftSize } = fftMagnitudeSpectrum(
-    paddedResidualWindow(residual, window.end),
+    paddedResidualWindow(residual, window.end, work),
   );
+  const levels = Math.log2(fftSize);
+  reportPursuitWork(work, 'fft', 2 * fftSize);
+  reportPursuitWork(work, 'fft', fftSize * (2 * levels + 1));
+  reportPursuitWork(work, 'fft', (fftSize / 2) * levels);
+  reportPursuitWork(work, 'fft', magnitudes.length);
   const first = Math.max(
     2,
     Math.ceil((MIN_FREQUENCY * fftSize) / SAMPLE_RATE),
@@ -172,10 +216,15 @@ function peaksInWindow(
     ) {
       local.push({ bin, magnitude });
     }
+    reportPursuitWork(work, 'peaks');
   }
-  local.sort((a, b) => b.magnitude - a.magnitude);
+  local.sort((a, b) => {
+    reportPursuitWork(work, 'peaks');
+    return b.magnitude - a.magnitude;
+  });
   const selected: ResidualPeak[] = [];
   for (const peak of local) {
+    reportPursuitWork(work, 'peaks');
     const previous = magnitudes[peak.bin - 1] ?? 0;
     const current = magnitudes[peak.bin] ?? 0;
     const next = magnitudes[peak.bin + 1] ?? 0;
@@ -189,10 +238,12 @@ function peaksInWindow(
         : 0;
     const frequency = ((peak.bin + offset) * SAMPLE_RATE) / fftSize;
     if (
-      selected.some(
-        (other) =>
-          Math.abs(other.frequency - frequency) < window.separationHz,
-      )
+      selected.some((other) => {
+        reportPursuitWork(work, 'peaks');
+        return (
+          Math.abs(other.frequency - frequency) < window.separationHz
+        );
+      })
     ) {
       continue;
     }
@@ -211,10 +262,11 @@ function peaksInWindow(
 /** Ищет максимум 12 пиков остатка во всех трёх окнах. */
 function findResidualPeaks(
   residual: Float64Array,
-  zone: UsefulZone,
+  zone: PursuitDictionaryZone,
+  work?: PursuitDictionaryWorkObserver,
 ): ResidualPeak[] {
   return searchWindows(residual.length, zone).flatMap((window) =>
-    peaksInWindow(residual, window),
+    peaksInWindow(residual, window, work),
   );
 }
 
@@ -260,22 +312,27 @@ function unitEnvelope(
   length: number,
   duration: number,
   slope: number,
+  work?: PursuitDictionaryWorkObserver,
 ): Float64Array {
   const endRatio = Math.log(0.001);
-  return Float64Array.from({ length }, (_, index) => {
+  const envelope = Float64Array.from({ length }, (_, index) => {
     const time = index / SAMPLE_RATE;
     const position = Math.min(1, time / duration);
     return Math.exp(endRatio * position ** slope);
   });
+  reportPursuitWork(work, 'envelopes', 2 * length);
+  return envelope;
 }
 
 /** Sin/cos одной частоты строятся рекуррентно для всех огибающих окна. */
 function sineCosine(
   frequency: number,
   length: number,
+  work?: PursuitDictionaryWorkObserver,
 ): { sine: Float64Array; cosine: Float64Array } {
   const sine = new Float64Array(length);
   const cosine = new Float64Array(length);
+  reportPursuitWork(work, 'waves', 2 * length);
   const angle = (2 * Math.PI * frequency) / SAMPLE_RATE;
   const stepSine = Math.sin(angle);
   const stepCosine = Math.cos(angle);
@@ -290,6 +347,7 @@ function sineCosine(
       currentCosine * stepCosine - currentSine * stepSine;
     currentSine = nextSine;
   }
+  reportPursuitWork(work, 'waves', length);
   return { sine, cosine };
 }
 
@@ -300,6 +358,7 @@ function localAtomGain(arg: {
   sine: Float64Array;
   cosine: Float64Array;
   envelope: Float64Array;
+  work?: PursuitDictionaryWorkObserver;
 }): number {
   let ss = 0;
   let cc = 0;
@@ -317,6 +376,7 @@ function localAtomGain(arg: {
     sr += sine * residual;
     cr += cosine * residual;
   }
+  reportPursuitWork(arg.work, 'localFit', arg.end);
   const determinant = ss * cc - sc * sc;
   if (determinant <= 1e-12 * ss * cc || ss <= 0 || cc <= 0) {
     return 0;
@@ -341,9 +401,11 @@ function localAtomGain(arg: {
 /** Возвращает исходный shortlist словаря 2: восемь сильнейших разных атомов. */
 function topStationaryShortlist(
   ranked: AtomDescription[],
+  work?: PursuitDictionaryWorkObserver,
 ): AtomDescription[] {
   const unique = new Map<string, AtomDescription>();
   for (const atom of ranked) {
+    reportPursuitWork(work, 'shortlist');
     const key = `${Math.round(atom.frequency * 5)}:${atom.duration}:${atom.slope}`;
     if (!unique.has(key)) {
       unique.set(key, atom);
@@ -358,9 +420,11 @@ function topStationaryShortlist(
 /** Сохраняет восемь сильнейших атомов и добавляет до четырёх разнообразных. */
 function diverseStationaryShortlist(
   ranked: AtomDescription[],
+  work?: PursuitDictionaryWorkObserver,
 ): AtomDescription[] {
   const unique = new Map<string, AtomDescription>();
   for (const atom of ranked) {
+    reportPursuitWork(work, 'shortlist');
     const key = `${Math.round(atom.frequency * 5)}:${atom.duration}:${atom.slope}`;
     if (!unique.has(key)) {
       unique.set(key, atom);
@@ -369,12 +433,13 @@ function diverseStationaryShortlist(
   const atoms = [...unique.values()];
   const selected = atoms.slice(0, 8);
   const selectedKeys = new Set(
-    selected.map(
-      (atom) =>
-        `${Math.round(atom.frequency * 5)}:${atom.duration}:${atom.slope}`,
-    ),
+    selected.map((atom) => {
+      reportPursuitWork(work, 'shortlist');
+      return `${Math.round(atom.frequency * 5)}:${atom.duration}:${atom.slope}`;
+    }),
   );
   const add = (atom: AtomDescription | undefined): void => {
+    reportPursuitWork(work, 'shortlist');
     if (atom === undefined || selected.length >= 12) {
       return;
     }
@@ -385,13 +450,29 @@ function diverseStationaryShortlist(
     }
   };
   add(
-    atoms.find(
-      (atom) => atom.window === 'attack' && atom.frequency >= 4000,
-    ),
+    atoms.find((atom) => {
+      reportPursuitWork(work, 'shortlist');
+      return atom.window === 'attack' && atom.frequency >= 4000;
+    }),
   );
-  add(atoms.find((atom) => atom.window === 'attack'));
-  add(atoms.find((atom) => atom.window === 'early'));
-  add(atoms.find((atom) => atom.window === 'full'));
+  add(
+    atoms.find((atom) => {
+      reportPursuitWork(work, 'shortlist');
+      return atom.window === 'attack';
+    }),
+  );
+  add(
+    atoms.find((atom) => {
+      reportPursuitWork(work, 'shortlist');
+      return atom.window === 'early';
+    }),
+  );
+  add(
+    atoms.find((atom) => {
+      reportPursuitWork(work, 'shortlist');
+      return atom.window === 'full';
+    }),
+  );
   return selected;
 }
 
@@ -399,8 +480,9 @@ function diverseStationaryShortlist(
 function rankStationaryAtoms(
   peaks: ResidualPeak[],
   residual: Float64Array,
-  zone: UsefulZone,
+  zone: PursuitDictionaryZone,
   diverse: boolean,
+  work?: PursuitDictionaryWorkObserver,
 ): { atoms: AtomDescription[]; evaluations: number } {
   const windows = new Map(
     searchWindows(residual.length, zone).map((window) => [
@@ -413,14 +495,14 @@ function rankStationaryAtoms(
   let evaluations = 0;
   for (const peak of peaks) {
     const end = windows.get(peak.window) ?? residual.length;
-    const waves = sineCosine(peak.frequency, end);
+    const waves = sineCosine(peak.frequency, end, work);
     const bank = envelopeBank(peak.window);
     for (const duration of bank.durations) {
       for (const slope of bank.slopes) {
         const key = `${peak.window}:${duration}:${slope}`;
         let envelope = envelopeCache.get(key);
         if (envelope === undefined) {
-          envelope = unitEnvelope(end, duration, slope);
+          envelope = unitEnvelope(end, duration, slope, work);
           envelopeCache.set(key, envelope);
         }
         const description = descriptionFromPeak(
@@ -434,22 +516,26 @@ function rankStationaryAtoms(
           sine: waves.sine,
           cosine: waves.cosine,
           envelope,
+          work,
         });
         evaluations += 1;
+        reportPursuitWork(work, 'localFit');
         if (description.localGain > 0) {
           ranked.push(description);
         }
       }
     }
   }
-  ranked.sort(
-    (a, b) =>
-      b.localGain - a.localGain || b.peakMagnitude - a.peakMagnitude,
-  );
+  ranked.sort((a, b) => {
+    reportPursuitWork(work, 'shortlist');
+    return (
+      b.localGain - a.localGain || b.peakMagnitude - a.peakMagnitude
+    );
+  });
   return {
     atoms: diverse
-      ? diverseStationaryShortlist(ranked)
-      : topStationaryShortlist(ranked),
+      ? diverseStationaryShortlist(ranked, work)
+      : topStationaryShortlist(ranked, work),
     evaluations,
   };
 }
@@ -458,25 +544,37 @@ function rankStationaryAtoms(
 function nearestSweepTemplate(
   peak: ResidualPeak,
   patch: ArgCreateSynth,
+  work?: PursuitDictionaryWorkObserver,
 ): { group: OscillatorGroup; index: number } | null {
   if (peak.frequency > 300) {
     return null;
   }
   const nearest = patch.oscillators
-    .map((group, index) => ({ group, index }))
-    .filter(
-      ({ group }) =>
+    .map((group, index) => {
+      reportPursuitWork(work, 'sweepSearch');
+      return { group, index };
+    })
+    .filter(({ group }) => {
+      reportPursuitWork(work, 'sweepSearch');
+      return (
         group.osc.on &&
         group.osc.freqBase >= 20 &&
-        group.osc.freqBase <= 300,
-    )
-    .map((template) => ({
-      ...template,
-      distance: Math.abs(
-        Math.log(template.group.osc.freqBase / peak.frequency),
-      ),
-    }))
-    .sort((a, b) => a.distance - b.distance)[0];
+        group.osc.freqBase <= 300
+      );
+    })
+    .map((template) => {
+      reportPursuitWork(work, 'sweepSearch');
+      return {
+        ...template,
+        distance: Math.abs(
+          Math.log(template.group.osc.freqBase / peak.frequency),
+        ),
+      };
+    })
+    .sort((a, b) => {
+      reportPursuitWork(work, 'sweepSearch');
+      return a.distance - b.distance;
+    })[0];
   return nearest === undefined
     ? null
     : { group: nearest.group, index: nearest.index };
@@ -510,6 +608,7 @@ function renderedSweepGain(arg: {
   residual: Float64Array;
   end: number;
   phaseModel: PhaseModel;
+  work?: PursuitDictionaryWorkObserver;
 }): number {
   const group = groupFromAtom(arg.shape, {
     sineCoefficient: 1,
@@ -523,12 +622,16 @@ function renderedSweepGain(arg: {
     arg.end,
     arg.phaseModel,
   );
+  reportPursuitWork(arg.work, 'sweepBasis', 2 * arg.end);
+  const envelope = new Float64Array(arg.end).fill(1);
+  reportPursuitWork(arg.work, 'envelopes', 2 * arg.end);
   return localAtomGain({
     residual: arg.residual,
     end: arg.end,
     sine,
     cosine,
-    envelope: new Float64Array(arg.end).fill(1),
+    envelope,
+    work: arg.work,
   });
 }
 
@@ -537,10 +640,11 @@ function rankPeakSweep(
   peak: ResidualPeak,
   patch: ArgCreateSynth,
   residual: Float64Array,
-  zone: UsefulZone,
+  zone: PursuitDictionaryZone,
   phaseModel: PhaseModel,
+  work?: PursuitDictionaryWorkObserver,
 ): { atom: AtomDescription | null; evaluations: number } {
-  const template = nearestSweepTemplate(peak, patch);
+  const template = nearestSweepTemplate(peak, patch, work);
   if (template === null) {
     return { atom: null, evaluations: 0 };
   }
@@ -558,6 +662,7 @@ function rankPeakSweep(
   };
   let evaluations = 0;
   const evaluate = (frequency: number): void => {
+    reportPursuitWork(work, 'sweepSearch');
     if (frequency < 20 || frequency > 300) {
       return;
     }
@@ -567,6 +672,7 @@ function rankPeakSweep(
       residual,
       end,
       phaseModel,
+      work,
     });
     evaluations += 1;
     if (
@@ -593,12 +699,19 @@ function lowSweepAtoms(arg: {
   peaks: ResidualPeak[];
   patch: ArgCreateSynth;
   residual: Float64Array;
-  zone: UsefulZone;
+  zone: PursuitDictionaryZone;
   phaseModel: PhaseModel;
+  work?: PursuitDictionaryWorkObserver;
 }): { atoms: AtomDescription[]; evaluations: number } {
   const lowPeaks = arg.peaks
-    .filter((peak) => peak.frequency <= 300)
-    .sort((a, b) => b.magnitude - a.magnitude)
+    .filter((peak) => {
+      reportPursuitWork(arg.work, 'sweepSearch');
+      return peak.frequency <= 300;
+    })
+    .sort((a, b) => {
+      reportPursuitWork(arg.work, 'sweepSearch');
+      return b.magnitude - a.magnitude;
+    })
     .slice(0, 4);
   const ranked: AtomDescription[] = [];
   let evaluations = 0;
@@ -609,15 +722,20 @@ function lowSweepAtoms(arg: {
       arg.residual,
       arg.zone,
       arg.phaseModel,
+      arg.work,
     );
     evaluations += result.evaluations;
     if (result.atom !== null && result.atom.localGain > 0) {
       ranked.push(result.atom);
     }
   }
-  ranked.sort((a, b) => b.localGain - a.localGain);
+  ranked.sort((a, b) => {
+    reportPursuitWork(arg.work, 'shortlist');
+    return b.localGain - a.localGain;
+  });
   const unique = new Map<string, AtomDescription>();
   for (const atom of ranked) {
+    reportPursuitWork(arg.work, 'shortlist');
     const key = `${atom.sweepTemplateIndex}:${Math.round(atom.frequency * 2)}:${atom.duration}:${atom.slope}`;
     if (!unique.has(key)) {
       unique.set(key, atom);
@@ -627,6 +745,108 @@ function lowSweepAtoms(arg: {
     }
   }
   return { atoms: [...unique.values()], evaluations };
+}
+
+/** Conservative work bound одного вызова pursuit-словаря. */
+export interface PursuitDictionaryWorkEstimate {
+  categories: Record<PursuitDictionaryWorkCategory, number>;
+  total: number;
+}
+
+/**
+ * Оценивает сверху словарь без чтения остатка или запуска FFT.
+ *
+ * @param arg - Размер PCM, число исходных слотов и конец полезной зоны
+ * @returns Покатегорийный верхний предел и его сумма
+ * @throws Error если размеры не являются допустимыми safe integers или
+ *   оценка переполняется
+ * @remarks Для сортировок используется квадратичный предел, а не предположение
+ *   о конкретном JS-движке. Короткая зона до 16 отсчётов не запускает FFT.
+ */
+export function estimatePursuitDictionaryWork(arg: {
+  sampleCount: number;
+  patchOscillatorCount: number;
+  usefulEnd: number;
+}): PursuitDictionaryWorkEstimate {
+  if (
+    !Number.isSafeInteger(arg.sampleCount) ||
+    arg.sampleCount < 1 ||
+    !Number.isSafeInteger(arg.patchOscillatorCount) ||
+    arg.patchOscillatorCount < 0 ||
+    !Number.isSafeInteger(arg.usefulEnd) ||
+    arg.usefulEnd < 0 ||
+    arg.usefulEnd > arg.sampleCount
+  ) {
+    throw new Error('Invalid pursuit dictionary estimate dimensions');
+  }
+  const categories: Record<PursuitDictionaryWorkCategory, number> = {
+    window: 0,
+    fft: 0,
+    peaks: 0,
+    waves: 0,
+    envelopes: 0,
+    localFit: 0,
+    sweepBasis: 0,
+    sweepSearch: 0,
+    shortlist: 0,
+  };
+  if (arg.usefulEnd < 16) {
+    return { categories, total: 0 };
+  }
+  const end = Math.min(arg.sampleCount, arg.usefulEnd);
+  const fftSize = SEARCH_FFT_SIZE;
+  const levels = Math.log2(fftSize);
+  const bins = fftSize / 2;
+  const localPeakLimit = Math.ceil(bins / 2);
+  const peakCount = 12;
+  const stationaryAttempts = 112;
+  const envelopeVariants = 28;
+  const sweepPeaks = 4;
+  const sweepAttempts = 69;
+  const slots = arg.patchOscillatorCount;
+
+  categories.window = 3 * (fftSize + end);
+  categories.fft =
+    3 *
+    (2 * fftSize +
+      fftSize * (2 * levels + 1) +
+      (fftSize / 2) * levels +
+      bins);
+  categories.peaks =
+    3 * (bins + localPeakLimit * localPeakLimit + 5 * localPeakLimit);
+  categories.waves = peakCount * 3 * end;
+  categories.envelopes =
+    envelopeVariants * 2 * end + sweepPeaks * sweepAttempts * 2 * end;
+  categories.localFit =
+    stationaryAttempts * (end + 1) + sweepPeaks * sweepAttempts * end;
+  categories.sweepBasis = sweepPeaks * sweepAttempts * 2 * end;
+  categories.sweepSearch =
+    peakCount +
+    peakCount * peakCount +
+    sweepPeaks * (3 * slots + slots * slots + sweepAttempts);
+  categories.shortlist =
+    stationaryAttempts * stationaryAttempts +
+    stationaryAttempts +
+    8 +
+    4 +
+    4 * stationaryAttempts +
+    sweepPeaks * sweepPeaks +
+    sweepPeaks +
+    MAX_EXACT_CANDIDATES;
+  const total = Object.values(categories).reduce(
+    (sum, count) => sum + count,
+    0,
+  );
+  if (
+    Object.values(categories).some(
+      (count) => !Number.isSafeInteger(count) || count < 0,
+    ) ||
+    !Number.isSafeInteger(total) ||
+    total < 0
+  ) {
+    throw new Error('Pursuit dictionary work estimate overflow');
+  }
+  return { categories, total };
 }
 
 /** Общий словарь одиночного и блочного pursuit на одном остатке. */
@@ -639,7 +859,8 @@ export interface PursuitDictionary {
  * Ищет пики остатка и строит общий shortlist атомов для K1 и K2.
  *
  * @param arg - Исходный patch, остаток, полезная зона и модель фазы;
- *   `diverseShortlist` включает разнесённый выбор стационарных атомов
+ *   `diverseShortlist` включает разнесённый выбор стационарных атомов,
+ *   optional `work` получает фактические операции без изменения shortlist
  * @returns До 16 описаний атомов и число локальных оценок; если пиков
  *   нет, возвращает пустой словарь с нулевым счётчиком
  * @remarks Сначала ранжирует стационарные огибающие, затем добавляет
@@ -649,11 +870,12 @@ export interface PursuitDictionary {
 export function buildPursuitDictionary(arg: {
   patch: ArgCreateSynth;
   residual: Float64Array;
-  zone: UsefulZone;
+  zone: PursuitDictionaryZone;
   phaseModel: PhaseModel;
   diverseShortlist?: boolean;
+  work?: PursuitDictionaryWorkObserver;
 }): PursuitDictionary {
-  const peaks = findResidualPeaks(arg.residual, arg.zone);
+  const peaks = findResidualPeaks(arg.residual, arg.zone, arg.work);
   if (peaks.length === 0) {
     return { descriptions: [], localEvaluations: 0 };
   }
@@ -662,6 +884,7 @@ export function buildPursuitDictionary(arg: {
     arg.residual,
     arg.zone,
     arg.diverseShortlist ?? false,
+    arg.work,
   );
   const swept = lowSweepAtoms({
     peaks,
@@ -669,12 +892,15 @@ export function buildPursuitDictionary(arg: {
     residual: arg.residual,
     zone: arg.zone,
     phaseModel: arg.phaseModel,
+    work: arg.work,
   });
+  const descriptions = [...stationary.atoms, ...swept.atoms].slice(
+    0,
+    MAX_EXACT_CANDIDATES,
+  );
+  reportPursuitWork(arg.work, 'shortlist', descriptions.length);
   return {
-    descriptions: [...stationary.atoms, ...swept.atoms].slice(
-      0,
-      MAX_EXACT_CANDIDATES,
-    ),
+    descriptions,
     localEvaluations: stationary.evaluations + swept.evaluations,
   };
 }

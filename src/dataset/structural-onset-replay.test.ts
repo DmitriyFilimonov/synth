@@ -21,6 +21,7 @@ import {
 import {
   parseResidualOnsetReplayReport,
   residualOnsetReplayForSeed,
+  structuralShapeFromDescription,
 } from './structural-onset-replay';
 import { parseStructuralOnsetReplayArgs } from './structural-onset-replay-run';
 
@@ -124,6 +125,21 @@ test('oracle replay preserves mixed onsets and ignores stale fitted levels', () 
   assert.equal(delayed.shapes[1]?.ampDuration, 0.2);
   assert.equal(delayed.shapes[1]?.ampEndLevel, 0.001);
   assert.equal(delayed.shapes[1]?.hardStop, false);
+  const late = lateShape(9000);
+  assert.deepEqual(
+    structuralShapeFromDescription(
+      {
+        frequency: late.freqBase,
+        freqStart: late.freqStart,
+        duration: late.ampDuration,
+        slope: late.ampSlope,
+        oscDuration: late.oscDuration,
+        oscSlope: late.oscSlope,
+      },
+      9000,
+    ),
+    delayed.shapes[1],
+  );
   assert.throws(
     () => residualOnsetReplayForSeed(parsed, 2),
     /Missing onset replay candidate/,

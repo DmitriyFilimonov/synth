@@ -58,6 +58,7 @@ import {
   type NativeStructuralCompactHistoryEntry,
   type NativeStructuralCompactNode,
   type NativeStructuralNode,
+  type NativeStructuralProposalOrigin,
   type NativeStructuralProposed,
 } from './native-structural-beam';
 import {
@@ -67,6 +68,8 @@ import {
 import { withAttackBoost } from './quadrature-refit-run';
 import {
   createResidualStructuralProposer,
+  createEmptyResidualStructuralWork,
+  RESIDUAL_STRUCTURAL_WORK_CATEGORIES,
   type ResidualStructuralProposerOptions,
   type ResidualStructuralProposerSession,
   type ResidualStructuralProposerSnapshot,
@@ -115,15 +118,22 @@ export interface StructuralBeamRunDependencies {
    * Настраивает known-answer proposer для текущего сида.
    *
    * @param options - Базовые настройки automatic residual proposer
-   * @param context - Текущий сид; hook может выбрать per-seed injections
+   * @param context - Сид и фактически загруженные patch, target PCM и
+   *   usefulZone, с которыми runner запускает обе ветви
    * @returns Настройки proposer для обеих ветвей этого сида
-   * @remarks Runner вызывает hook до запуска beam и width 1, затем
-   *   восстанавливает target, sampleRate, phaseModel и maxGroupSize.
-   *   Каждая ветвь получает независимую session.
+   * @remarks Runner вызывает hook до запуска beam и width 1. Hook может
+   *   повторно проверить budget по loaded patch/target, а не по отдельному
+   *   preflight-входу. Затем runner восстанавливает target, sampleRate,
+   *   phaseModel и maxGroupSize. Каждая ветвь получает независимую session.
    */
   configureProposer?: (
     options: ResidualStructuralProposerOptions,
-    context: { seed: number },
+    context: {
+      seed: number;
+      patch: ArgCreateSynth;
+      target: Int16Array;
+      usefulZone: { start: number; end: number };
+    },
   ) => ResidualStructuralProposerOptions;
 }
 
@@ -213,6 +223,18 @@ export interface StructuralBeamPathEntry {
   metrics: RefitMetrics;
 }
 
+/**
+ * Определяет candidate, который прошёл canonical guard и сохранён в WAV.
+ * Не путать с `proposed`: последний может проиграть finalization guard и
+ * остаться только диагностическим артефактом.
+ */
+export interface StructuralBeamSavedCandidate {
+  /** Candidate key узла `bestAny` ветви со статусом `refined`. */
+  candidateKey: string;
+  /** Источник proposal либо `null` для старого stateless proposer. */
+  origin: NativeStructuralProposalOrigin | null;
+}
+
 /** Полный публичный отчёт одной сохранённой ветви. */
 export interface StructuralBeamBranchReport {
   slug: string;
@@ -229,6 +251,12 @@ export interface StructuralBeamBranchReport {
   baseline: StructuralBeamMeasurement;
   proposed: StructuralBeamProposedReport | null;
   saved: StructuralBeamMeasurement;
+  /**
+   * Хранит identity только фактически сохранённого refined candidate.
+   * При source fallback и статусе `unchanged` равен `null`, даже если
+   * сильный delayed proposed остался в отчёте отдельно.
+   */
+  savedCandidate: StructuralBeamSavedCandidate | null;
   work: StructuralBeamWorkReport;
   proposer: ResidualStructuralProposerSnapshot;
   expansions: CompactNativeStructuralBeamResult['expansions'];
@@ -845,15 +873,7 @@ function emptyProposerSnapshot(): ResidualStructuralProposerSnapshot {
   return {
     calls: 0,
     cost: 0,
-    categories: {
-      residual: 0,
-      window: 0,
-      fft: 0,
-      peaks: 0,
-      shapes: 0,
-      slots: 0,
-      total: 0,
-    },
+    categories: createEmptyResidualStructuralWork(),
   };
 }
 
@@ -1164,13 +1184,10 @@ function workGuardHolds(
 ): boolean {
   const work = execution.work;
   const categories = execution.proposer.categories;
-  const categorySum =
-    categories.residual +
-    categories.window +
-    categories.fft +
-    categories.peaks +
-    categories.shapes +
-    categories.slots;
+  const categorySum = RESIDUAL_STRUCTURAL_WORK_CATEGORIES.reduce(
+    (sum, category) => sum + categories[category],
+    0,
+  );
   return (
     work.budget === workBudget &&
     Number.isSafeInteger(work.used) &&
@@ -1261,7 +1278,16 @@ function nativeAudit(
   };
 }
 
-/** Сохраняет branch patch/WAV/history/audit/checkpoint и возвращает report. */
+/**
+ * Сохраняет branch patch, WAV, history, audit и checkpoint.
+ *
+ * @param arg - Проверенные входы сида, результаты execution и baseline
+ * @returns Публичный branch report с заново измеренными canonical метриками
+ * @throws Error при canonical mismatch или сбое записи артефактов
+ * @remarks Разделяет лучший proposed и фактически сохранённый candidate.
+ *   `savedCandidate` берёт key и origin из `bestAny` только при статусе
+ *   `refined`; unchanged и source fallback получают `null`.
+ */
 async function saveBranch(arg: {
   options: StructuralBeamCliOptions;
   seed: number;
@@ -1364,6 +1390,19 @@ async function saveBranch(arg: {
   if (!arg.immutable) {
     warnings.push('WARN: immutable source hash changed');
   }
+  const savedCandidateKey =
+    arg.execution.status === 'refined'
+      ? (arg.execution.native?.bestAny.candidateKey ?? null)
+      : null;
+  const savedCandidate =
+    savedCandidateKey === null
+      ? null
+      : {
+          candidateKey: savedCandidateKey,
+          origin:
+            arg.execution.native?.bestAny.value.evaluation?.proposal
+              .origin ?? null,
+        };
   const report: StructuralBeamBranchReport = {
     slug: arg.options.slug,
     seed: arg.seed,
@@ -1379,6 +1418,7 @@ async function saveBranch(arg: {
     baseline: arg.baseline,
     proposed,
     saved: saved.measurement,
+    savedCandidate,
     work: arg.execution.work,
     proposer: arg.execution.proposer,
     expansions: arg.execution.expansions,
@@ -1510,16 +1550,21 @@ function assignProposerSnapshots(
 /**
  * Создаёт measured proposer factory для одного сида.
  *
- * @param arg - Входной сигнал, настройки runner, сид и журнал вызовов
+ * @param arg - Loaded patch/target, настройки runner, сид и журнал вызовов
  * @returns Factory, которая создаёт независимые sessions для обеих ветвей
- * @remarks `configureProposer` получает текущий сид при создании factory.
- *   После hook runner восстанавливает защищённые поля proposer.
+ * @throws Error если `configureProposer` отклоняет loaded вход
+ * @remarks `configureProposer` получает тот же проверенный patch и target,
+ *   что native runner, а также копию loaded usefulZone. После hook runner
+ *   восстанавливает защищённые поля proposer, поэтому hook не может
+ *   подменить target, sampleRate, phaseModel или maxGroupSize.
  */
 function createCapturedFactory(arg: {
+  patch: ArgCreateSynth;
   target: Int16Array;
   sampleRate: number;
   phaseModel: PhaseModel;
   seed: number;
+  usefulZone: { start: number; end: number };
   options: StructuralBeamCliOptions;
   dependencies: StructuralBeamRunDependencies;
   captures: CapturedProposer[];
@@ -1533,6 +1578,9 @@ function createCapturedFactory(arg: {
   const configured =
     arg.dependencies.configureProposer?.(baseOptions, {
       seed: arg.seed,
+      patch: arg.patch,
+      target: arg.target,
+      usefulZone: { ...arg.usefulZone },
     }) ?? baseOptions;
   const protectedOptions: ResidualStructuralProposerOptions = {
     ...configured,
@@ -1769,10 +1817,15 @@ async function processSeed(arg: {
       maxBacktracks: arg.options.maxBacktracks,
       auditMode: 'compact',
       createProposerSession: createCapturedFactory({
+        patch: loaded.patch,
         target: loaded.target,
         sampleRate: loaded.sampleRate,
         phaseModel: arg.manifest.phaseModel,
         seed: arg.seed,
+        usefulZone: {
+          start: loaded.usefulZone.start,
+          end: loaded.usefulZone.end,
+        },
         options: arg.options,
         dependencies: arg.dependencies,
         captures,

@@ -17,7 +17,11 @@ import {
   type ArgCreateSynth,
   type PhaseModel,
 } from '../synth';
-import { solveBoundedQuadratureSystem } from './bounded-quadrature';
+import {
+  solveBoundedQuadratureSystem,
+  type BoundedQuadratureObserver,
+  type BoundedQuadratureProfile,
+} from './bounded-quadrature';
 import { refitClippedQuadraturePair } from './joint-projection-oracle';
 import {
   buildContributions,
@@ -351,11 +355,18 @@ function dot(a: ArrayLike<number>, b: ArrayLike<number>): number {
 /**
  * Совместно подгоняет один или два атома к остатку полного сигнала.
  * Порядок базисов: sine/cosine первого атома, затем второго.
+ *
+ * @param arg - Базисы, target, сумма без слотов и opt-in observer solver
+ * @returns Прежние квадратурные fits либо `null` для невалидного входа
+ * @remarks Observer получает только события работы и не участвует в вычислении
+ *   коэффициентов. Без него выполняется прежний численный путь.
  */
 export function fitQuadratureBlock(arg: {
   basis: Float64Array[];
   target: ArrayLike<number>;
   rawWithout: ArrayLike<number>;
+  observer?: BoundedQuadratureObserver;
+  profile?: BoundedQuadratureProfile;
 }): QuadratureFit[] | null {
   const atomCount = arg.basis.length / 2;
   if (
@@ -387,7 +398,13 @@ export function fitQuadratureBlock(arg: {
       (arg.rawWithout[index] ?? 0),
   );
   const rhs = arg.basis.map((basis) => dot(basis, residual));
-  return solveBoundedQuadratureSystem(gram, rhs, atomCount);
+  return solveBoundedQuadratureSystem(
+    gram,
+    rhs,
+    atomCount,
+    arg.observer,
+    arg.profile,
+  );
 }
 
 /** Вычитает вклады выбранных слотов из необрезанной суммы синтеза. */
