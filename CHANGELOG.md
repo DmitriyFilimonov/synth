@@ -2,6 +2,14 @@
 
 Формат: что изменилось, как проверено, какие ограничения. Теги в git аннотированные и дублируют краткое описание на русском.
 
+## v1.19.0 — automatic onset discovery и слепой турнир water_15
+
+**Что.** Automatic structural search теперь сам строит delayed K1/K2 proposals из pursuit dictionary, ранжирует слоты, уточняет onset, огибающую и частоту и сохраняет paired zero control. Measured ledger ограничивает raw-анализ и native exact solver общим W. Отдельный discovery audit проверяет provenance, paired identity и лимиты candidates. Q5-packager создаёт четыре сбалансированные слепые пары, а `parseWav(Buffer)` связывает разбор PCM, SHA-256 и копирование одних и тех же байтов. Production match/enhance/API не подключены.
+
+**Проверки.** Полный набор на `16fbecd` завершил 485/485 без fail. Чистый клон этого коммита прошёл `npm ci`, все тесты, backend/web build, Prettier и ESLint без ошибок; после вливания в master повторно прошли обе сборки, Prettier и lint. Независимый verifier перерендерил все 16 saved patch/WAV реальных BOg и water_15, точно повторил global и подтвердил savedCandidate в history.
+
+**Реальные результаты и ограничения.** BOg прошёл base и discovery gate: 4/4 improved, средний прирост global +7.561222 п.п., residual RMS −30.514221%, лучший global 85.047007%. Water_15 дал NO GO по заранее заданному порогу: средний прирост +2.463097 п.п. вместо 4.6 при снижении residual RMS на 31.973481%; лучший независимо проверенный global — 95.608945%. Цель 98% не достигнута. Слепой пакет water_15 опубликован в UI, mapping не открывался; Q5 ждёт голосования по парам, Q4 — согласования допусков. Эти результаты не доказывают закон качества.
+
 ## v1.18.0 — native late-onset replay и первый PASS structural gate
 
 **Что.** Добавлен offline root-only replay сохранённых residual-onset-oracle candidates через текущий native joint-K solver. Чистый parser проверяет slots, соответствие atom.slot, полные формы и paired zero, но отбрасывает старые fitted levels/фазы. CLI отключает automatic proposals и оценивает ровно zero/delayed K1/K2 на исходных pre-delay match-патчах. `configureProposer` получает явный seed. Protocol пишется только после output guards; отдельный CLI-тест доказывает, что ошибка пути не меняет входной report. Production match/enhance/API не подключены.

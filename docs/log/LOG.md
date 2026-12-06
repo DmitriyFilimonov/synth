@@ -2,6 +2,14 @@
 
 Здесь я фиксирую, что сделано и почему. Пишу по датам, от свежего к старому внутри дня. Цель — чтобы по журналу можно было повторить шаги из любого тега.
 
+## 2026-12-06: v1.19.0 объединяет onset discovery, инфраструктура восстановлена
+
+`feat/structural-onset-discovery` влита в master без конфликтов. Ревизия `16fbecd` перед этим завершила 485/485 тестов; чистый клон с GitHub прошёл установку зависимостей, тесты, обе сборки, Prettier и ESLint. После вливания backend/web build, Prettier и lint повторно прошли. В master вошли automatic late-onset discovery, provenance audit и слепой Q5-packager. Лучший независимо проверенный global остаётся 95.608945% на water_15 seed 4. Water holdout получил NO GO при среднем приросте +2.463097 п.п.; BOg прошёл gate с лучшим global 85.047007%. Ни один результат не достиг 98%. Blind-пакет опубликован, mapping не открывался, Q5 ждёт голосов по парам, Q4 — согласования допусков.
+
+Восстановил `/opt/synth/node_modules` и `web/node_modules` через `npm ci`; TypeScript, tsx, ESLint и Prettier снова запускаются из корня. Удалил 25 старых worktrees после проверки процессов и статусов. Осталось пять: основной репозиторий, carrier-modulation, structural-onset-discovery, structural-bounded-history с живым recovery и structural-late-onset как временный источник зависимостей. Все symlink-и активных веток снова ведут на `/opt/synth/node_modules`. Незакоммиченные старые исходники и отчёты сохранены с бинарными patch-файлами и SHA-256 в `datasets/worktree-cleanup-20261206/`; пользовательский `opencode.json` не менялся и не коммитился. Три отладочных `tmp_*.ts` удалены после чтения. Повторы A/B в журнале объединены с сохранением чисел, идентификаторов jobs и ограничений вывода.
+
+Recovery group 555278 продолжает считать сиды BOg 3–4 на старом коде `60e0b42`; его worktree не удалён. Лог пока пуст, поэтому наблюдаемость остаётся известным дефектом. Перед следующим длинным запуском runner должен печатать прогресс и чаще сохранять чекпоинты.
+
 ## 2026-12-06: Automatic onset discovery проверен на BOg и water_15
 
 Сначала опубликована `v1.18.0` на `e94420f160eff8dc0feec5da419563955d2de8d6`: master и аннотированный тег отправлены на origin, чистый клон после `npm ci` завершил 448/448, backend/web build, Prettier и lint без ошибок. Повторный параллельный прогон был инвалидирован заменой `node_modules` на ходу и не используется как quality evidence; протокол лежит в `datasets/structural-onset-replay-tests-invalidated-npm-ci.json`.
