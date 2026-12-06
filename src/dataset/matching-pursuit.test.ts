@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import {
+  MAX_AMPLITUDE_16_BIT_WAV_ENCODED,
+  SAMPLE_RATE,
+} from '../consts';
+import { computeUsefulZone } from '../optimize/evaluate';
 import type { ArgCreateSynth } from '../synth';
-import { pursueResidualAtoms } from './matching-pursuit';
+import {
+  buildPursuitDictionary,
+  estimatePursuitDictionaryWork,
+  pursueResidualAtoms,
+  type PursuitDictionaryWorkCategory,
+} from './matching-pursuit';
 import { renderSamples } from './shared';
 
 /** Короткий атом с известной частотой, огибающей и фазой. */
@@ -53,6 +63,24 @@ function off(): ArgCreateSynth['oscillators'][number] {
 /** Рендерит 200 мс known-answer target. */
 function render(patch: ArgCreateSynth): Int16Array {
   return renderSamples(patch, 0.2, { phaseModel: 'integral' });
+}
+
+/** Создаёт независимый нулевой ledger всех категорий словаря. */
+function emptyPursuitWork(): Record<
+  PursuitDictionaryWorkCategory,
+  number
+> {
+  return {
+    window: 0,
+    fft: 0,
+    peaks: 0,
+    waves: 0,
+    envelopes: 0,
+    localFit: 0,
+    sweepBasis: 0,
+    sweepSearch: 0,
+    shortlist: 0,
+  };
 }
 
 test('pursuit adds a known short atom into a free slot', () => {
@@ -147,6 +175,98 @@ test('pursuit uses a low sweep template without retuning the source', () => {
   assert.ok(result.metrics.globalSuppressionPercent > 99);
   assert.equal(result.patch.oscillators[0]?.osc.freqBase, 80);
   assert.equal(result.patch.oscillators[0]?.osc.freqStart, 120);
+});
+
+test('dictionary observer preserves atoms and measures every analysis family', () => {
+  const template = atom({ frequency: 80, level: 0.2, phase: 0.3 });
+  const missing = atom({ frequency: 50, level: 0.2, phase: 0.8 });
+  const target = render({ oscillators: [template, missing] });
+  const parent = render({ oscillators: [template] });
+  const residual = Float64Array.from(
+    target,
+    (value, index) =>
+      (value - (parent[index] ?? 0)) /
+      MAX_AMPLITUDE_16_BIT_WAV_ENCODED,
+  );
+  const zone = computeUsefulZone(Array.from(target), SAMPLE_RATE);
+  const input = {
+    patch: { oscillators: [template] },
+    residual,
+    zone,
+    phaseModel: 'integral' as const,
+    diverseShortlist: true,
+  };
+  const baseline = buildPursuitDictionary(input);
+  const counts = emptyPursuitWork();
+  const measured = buildPursuitDictionary({
+    ...input,
+    work: (category, count) => {
+      counts[category] += count;
+    },
+  });
+  assert.deepEqual(measured, baseline);
+  const categories: PursuitDictionaryWorkCategory[] = [
+    'window',
+    'fft',
+    'peaks',
+    'waves',
+    'envelopes',
+    'localFit',
+    'sweepBasis',
+    'sweepSearch',
+    'shortlist',
+  ];
+  for (const category of categories) {
+    assert.ok(counts[category] > 0, `${category} was not measured`);
+  }
+  const estimate = estimatePursuitDictionaryWork({
+    sampleCount: target.length,
+    patchOscillatorCount: 1,
+    usefulEnd: zone.end,
+  });
+  for (const category of categories) {
+    assert.ok(
+      counts[category] <= estimate.categories[category],
+      `${category}: ${counts[category]} > ${estimate.categories[category]}`,
+    );
+  }
+  assert.deepEqual(
+    estimate,
+    estimatePursuitDictionaryWork({
+      sampleCount: target.length,
+      patchOscillatorCount: 1,
+      usefulEnd: zone.end,
+    }),
+  );
+  assert.equal(
+    estimatePursuitDictionaryWork({
+      sampleCount: 16,
+      patchOscillatorCount: 0,
+      usefulEnd: 15,
+    }).total,
+    0,
+  );
+  assert.throws(
+    () =>
+      estimatePursuitDictionaryWork({
+        sampleCount: 16,
+        patchOscillatorCount: 0,
+        usefulEnd: 17,
+      }),
+    /estimate dimensions/,
+  );
+  assert.ok(baseline.descriptions.length > 0);
+  const repeated = emptyPursuitWork();
+  assert.deepEqual(
+    buildPursuitDictionary({
+      ...input,
+      work: (category, count) => {
+        repeated[category] += count;
+      },
+    }),
+    measured,
+  );
+  assert.deepEqual(repeated, counts);
 });
 
 test('exact match returns unchanged and invalid input throws', () => {

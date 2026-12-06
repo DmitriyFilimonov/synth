@@ -28,8 +28,9 @@ Automatic beam до этого почти повторял width 1. Он мен�
 - W равен 20000000000 на сид на ветвь. После чтения результата бюджет не
   увеличиваем.
 - Каждая ветвь оценивает не более 38 exact native proposals на сид, включая
-  paired-zero controls. Предел относится к evaluator calls, а не к числу
-  дешёвых coarse-проб.
+  paired-zero controls. K1 получает не более 6 calls, K2 — не более 32:
+  восемь delayed и восемь paired zero на каждый из двух K2 slot sets.
+  Предел относится к evaluator calls, а не к числу дешёвых coarse-проб.
 
 ## Поиск onset и словарь
 
@@ -58,8 +59,12 @@ basis render или shift, dot/fit, coarse и refined onset-пробы, shortlis
 W: это дало бы automatic-ветке скрытый бюджет.
 
 Native evaluator продолжает отдельно учитывать basis, solver, canonical
-render/assert и метрики. Root и существующий finalization сохраняют прежние
-исключения из W. Фактическая работа выше estimate или W останавливает seed.
+render/assert и метрики. Dense-операции его solver остаются вне W и в отдельном
+поле аудита по прежнему контракту. Новый proposer не наследует это исключение:
+его bounded-fit states, scalar solves и refinement probes нужно измерять или
+покрывать явным conservative bound. Root и существующий finalization
+сохраняют прежние исключения из W. Фактическая работа выше estimate или W
+останавливает seed.
 
 ## Gate, зафиксированный до запуска
 
