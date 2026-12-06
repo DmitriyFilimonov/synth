@@ -115,7 +115,7 @@ export interface NativeStructuralParent extends NativeStructuralState {
  * и не участвует в candidate key, ordering, solver или PCM.
  */
 export type NativeStructuralProposalOrigin =
-  'legacy-fft' | 'pursuit-onset' | 'injected';
+  'legacy-fft' | 'pursuit-onset' | 'carrier-modulation' | 'injected';
 
 /**
  * Одна группа полных native-форм; коэффициенты решает evaluator.
@@ -811,6 +811,7 @@ function prepareNativeStructuralProposal(
     origin !== undefined &&
     origin !== 'legacy-fft' &&
     origin !== 'pursuit-onset' &&
+    origin !== 'carrier-modulation' &&
     origin !== 'injected'
   ) {
     throw new Error('Invalid native structural proposal origin');

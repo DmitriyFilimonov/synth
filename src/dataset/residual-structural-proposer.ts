@@ -24,6 +24,10 @@ import type {
 } from './native-structural-beam';
 import { clonePatch, renderForTarget } from './quadrature-refit';
 import {
+  estimateCarrierModulation,
+  proposeCarrierModulation,
+} from './carrier-modulation';
+import {
   estimateResidualStructuralOnset,
   proposeResidualStructuralOnset,
 } from './residual-structural-onset';
@@ -41,7 +45,7 @@ export interface ResidualStructuralWindow {
 
 /** Стратегия automatic proposals; legacy-режим остаётся default. */
 export type ResidualStructuralSearchStrategy =
-  'legacy-fft' | 'pursuit-onset';
+  'legacy-fft' | 'pursuit-onset' | 'carrier-modulation';
 
 /** Полуоткрытая полезная зона; пустая зона имеет `start === end`. */
 export interface ResidualStructuralUsefulZone {
@@ -457,7 +461,8 @@ function normalizeOptions(
   const searchStrategy = options.searchStrategy ?? 'legacy-fft';
   if (
     searchStrategy !== 'legacy-fft' &&
-    searchStrategy !== 'pursuit-onset'
+    searchStrategy !== 'pursuit-onset' &&
+    searchStrategy !== 'carrier-modulation'
   ) {
     throw new Error('Invalid residual structural search strategy');
   }
@@ -477,11 +482,12 @@ function normalizeOptions(
     Math.floor(0.5 * SAMPLE_RATE),
   );
   if (
-    searchStrategy === 'pursuit-onset' &&
+    (searchStrategy === 'pursuit-onset' ||
+      searchStrategy === 'carrier-modulation') &&
     (options.injectedCandidates?.length ?? 0) > 0
   ) {
     throw new Error(
-      'pursuit-onset requires empty injectedCandidates',
+      `${searchStrategy} requires empty injectedCandidates`,
     );
   }
   const targetValues = Array.from(options.target);
@@ -589,7 +595,18 @@ function normalizeOptions(
     injectedCandidates: (options.injectedCandidates ?? []).map(
       (proposal) => ({
         slots: [...proposal.slots],
-        shapes: proposal.shapes.map((shape) => ({ ...shape })),
+        shapes: proposal.shapes.map((shape) => ({
+          ...shape,
+          ...(shape.quadrature === undefined
+            ? {}
+            : {
+                quadrature: {
+                  times: [...shape.quadrature.times],
+                  sine: [...shape.quadrature.sine],
+                  cosine: [...shape.quadrature.cosine],
+                },
+              }),
+        })),
       }),
     ),
   };
@@ -1205,6 +1222,18 @@ function estimateExpansionWork(
     }
     return work.total;
   }
+  if (options.searchStrategy === 'carrier-modulation') {
+    const estimated = estimateCarrierModulation({
+      parent,
+      target: options.target,
+      phaseModel: options.phaseModel,
+      usefulZone: estimateZone,
+    });
+    for (const category of RESIDUAL_STRUCTURAL_WORK_CATEGORIES) {
+      addWork(work, category, estimated[category] ?? 0);
+    }
+    return work.total;
+  }
   for (const window of windows) {
     addWork(work, 'window', window.fftSize);
     const butterflies = (window.fftSize / 2) * window.levels;
@@ -1432,6 +1461,18 @@ export function createResidualStructuralProposerSession(
               onsetMaxSamples: normalized.onsetMaxSamples,
               onsetCoarseStepSamples:
                 normalized.onsetCoarseStepSamples,
+            },
+            (category, count) => addWork(work, category, count),
+          ),
+        );
+      } else if (normalized.searchStrategy === 'carrier-modulation') {
+        output.push(
+          ...proposeCarrierModulation(
+            {
+              parent,
+              target: normalized.target,
+              phaseModel: normalized.phaseModel,
+              usefulZone: zone,
             },
             (category, count) => addWork(work, category, count),
           ),

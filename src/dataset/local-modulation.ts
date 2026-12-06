@@ -644,6 +644,59 @@ function fitLinear(
 }
 
 /**
+ * Подгоняет заранее построенные hat-колонки по всем отсчётам.
+ *
+ * @param arg - Два последовательных блока узлов sine/cosine, наблюдения,
+ *   число узлов на квадратуру и вес штрафа вторых разностей
+ * @returns Коэффициенты в порядке всех sine, затем всех cosine, и RSS без
+ *   регуляризационного штрафа
+ * @throws Error если размеры не совпадают, вход не конечен или система
+ *   вырождена
+ * @remarks Не выполняет carrier scan и не меняет входные колонки. Общая
+ *   регуляризация совпадает с held-out screening, но здесь все отсчёты
+ *   образуют train, поскольку native canonical guards оценивают новый patch.
+ */
+export function fitRegularizedModulationColumns(arg: {
+  columns: number[][];
+  values: number[];
+  knotCount: number;
+  smoothing: number;
+}): { coefficients: number[]; trainRss: number } {
+  if (
+    !Number.isSafeInteger(arg.knotCount) ||
+    arg.knotCount < 1 ||
+    arg.columns.length !== arg.knotCount * 2 ||
+    arg.values.length === 0 ||
+    !Number.isFinite(arg.smoothing) ||
+    arg.smoothing < 0
+  ) {
+    throw new Error('Invalid regularized modulation fit dimensions');
+  }
+  for (const column of arg.columns) {
+    if (
+      column.length !== arg.values.length ||
+      !column.every(Number.isFinite)
+    ) {
+      throw new Error('Invalid regularized modulation column');
+    }
+  }
+  if (!arg.values.every(Number.isFinite)) {
+    throw new Error('Regularized modulation values must be finite');
+  }
+  const trainIndices = Array.from(
+    { length: arg.values.length },
+    (_, index) => index,
+  );
+  return fitLinear(
+    arg.columns,
+    arg.values,
+    trainIndices,
+    arg.knotCount,
+    arg.smoothing,
+  );
+}
+
+/**
  * Оценивает variable projection только для H0 и только на train.
  *
  * @param point - Пробные общие параметры в координатах поиска
