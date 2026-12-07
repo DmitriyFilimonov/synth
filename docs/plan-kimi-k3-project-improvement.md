@@ -53,11 +53,12 @@
   происхождение jobs/priors/code как manifest-attestation и всегда ждёт
   человеческих голосов. Реального Q5-пакета и голосов пока нет.
 - Разбор текущего pipeline подтвердил: скалярного `qualityLawScore` и
-  классификатора `poorKick` нет. Поэтому запущен только match-only screening
-  Colombo LV1 и Synth Kick06 на ревизии `8aa650b`: один представитель каждой
-  группы, четыре сида, 300 итераций, 50 осцилляторов, integral, boost 1.
-  Выбор зафиксирован по происхождению до результатов. Это кандидатная
-  диагностика, не Q1–Q3 PASS и не enhance.
+  классификатора `poorKick` нет. Match-only screening Colombo LV1 и Synth
+  Kick06 завершён на ревизии `8aa650b`: оба набора имеют 4/4 completed,
+  canonical patch/WAV и features. Созданы `law-colombo-lv1.json` и
+  `law-synth-kick06.json`; они содержат только candidate metrics, violations
+  и provenance. Пустые violations у Kick06 не означают PASS. Оба отчёта
+  сохраняют score, `poorKick` и Q1–Q5 равными null; enhance не запускался.
 - BOg structural v2 закрыт объединённым отчётом четырёх сидов. Все
   4/4 улучшили saved beam, guards и независимые проверки прошли, но средний
   прирост составил только +0.586360 п.п., residual RMS reduction — 3.396376%.
@@ -323,11 +324,15 @@ residual RMS reduction 3.396376%, guards PASS, errors/skips/warnings=0.
    вслепую: сначала показать на правильной enhance-паре, как меняются высота,
    спад, атака, тело и хвост. Известные отклонения water seed 1 — спад
    +27.857 мс при предложенных 13.55 мс; превышения полос есть у всех сидов.
-3. **Q1–Q3:** главный дефицит — независимые плохие бочки. Спросить
-   пользователя про 5–10 «плохих» бочек (или собрать из свободных
-   сэмплов) и прогнать имеющийся pipeline закона
-   (`check-laws.ts`, `mangle-patch.ts`). Без этого Q2/Q3 непроверяемы
-   в принципе.
+3. **Q1–Q3:** главный дефицит — независимые плохие бочки и принятый закон.
+   Десять свободных файлов собраны, а Colombo LV1 и Synth Kick06 прошли
+   match-only screening по четыре сида. Все восемь patch/WAV каноничны;
+   diagnostics-only отчёты лежат в `free-kick-holdout-v1/law-colombo-lv1.json`
+   и `law-synth-kick06.json`. У Colombo списки violations содержат 2/3/2/3
+   записи, у Kick06 они пусты. Ни пустой список, ни низкий global не дают
+   ярлыка `poorKick`: четыре сида остаются одним звуком, а Synth не является
+   микрофонной записью. До независимой разметки плохих входов и фиксации
+   скалярного закона enhance и Q1–Q3 verdict не запускаются.
 4. Гипотезу о поздних низких компонентах проверять только как кандидата,
    а не как установленный отзывом закон: late-onset низкочастотная
    компонента может быть структурным признаком, но текущий пакет не дал
@@ -384,6 +389,8 @@ residual RMS reduction 3.396376%, guards PASS, errors/skips/warnings=0.
 | Carrier water_15, canonical patch/WAV и независимая проверка | `/opt/synth/datasets/carrier-modulation-water15-v1/` |
 | Carrier BOg, canonical patch/WAV и независимая проверка | `/opt/synth/datasets/carrier-modulation-bog-v1/` |
 | Состояние тестов/recovery | `/opt/synth/datasets/structural-onset-discovery-tests-scheduling.json` |
+| Free kick provenance и match-only протокол | `/opt/synth/datasets/free-kick-holdout-v1/provenance.json`, `match-screening-launch.json` |
+| Colombo и Kick06 candidate diagnostics | `/opt/synth/datasets/free-kick-holdout-v1/law-colombo-lv1.json`, `law-synth-kick06.json`; Q1–Q5=null |
 | BOg сиды 1–2 и 3–4 (готовые) | `/opt/synth/datasets/structural-beam-bog-v2/`, `/opt/synth/datasets/structural-beam-bog-v2-recovery/` |
 | BOg итог четырёх сидов и gate NO GO | `/opt/synth/datasets/structural-beam-bog-v2-final/report.json` |
 | Независимые проверки BOg | `seeds1-2-independent-verification.json` и `seeds3-4-independent-verification.json` в исходных каталогах |
