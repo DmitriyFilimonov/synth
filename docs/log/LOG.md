@@ -2,6 +2,14 @@
 
 Здесь я фиксирую, что сделано и почему. Пишу по датам, от свежего к старому внутри дня. Цель — чтобы по журналу можно было повторить шаги из любого тега.
 
+## 2026-12-07: BOg structural v2 завершён с NO GO, water_15 запущен
+
+Recovery штатно завершил сиды 3–4 на численном коде `60e0b42` и вышел со статусом 0 за 16:20:46; maximum RSS составил 445392 КБ. Seed 3 дал beam Δglobal +1.065515 п.п. и residual RMS reduction 6.360507%, seed 4 — +0.565575 п.п. и 3.040981%. Legacy-verifier независимо перерендерил saved beam/width1 обоих сидов: patch воспроизводит WAV, saved совпадает с proposed, global и candidate key согласованы с history. Коммиты после `60e0b42` в verifier-worktree меняли только документацию, поэтому численный код совпал с runner.
+
+Финальный `datasets/structural-beam-bog-v2-final/report.json` объединяет ровно четыре сида через прежний `evaluateStructuralBeamGate`. Все 4/4 улучшили saved beam, errors/skips/warnings равны нулю, guards прошли. Средний прирост составил только +0.586360 п.п. при пороге 4.6, residual RMS reduction — 3.396376% при пороге 25%. Width 1 дал +0.580983 п.п., поэтому beam опередил контроль лишь на 0.005377 п.п. Итог — NO GO; это не инфраструктурный сбой и не новый лучший BOg. Все восемь saved patch/WAV четырёх сидов независимо проверены. W, глубина, размер группы, solver limits и пороги не менялись.
+
+После полной проверки запущен `structural-beam-water15-v2` на ревизии `afa16b8` (`v1.20.0`), process group 700964, worker 700999. Используются заранее зафиксированные четыре сида, W=20000000000 на ветвь, beam 4 против width 1, maxDepth/maxGroupSize=20, maxInner=12, maxBacktracks=16 и mode=vp. Target SHA совпал с preflight, выходной каталог был пуст. Runner уже пишет JSON-события и `progress.json` в `datasets/structural-beam-water15-v2`. Итоговый gate ещё не получен; Q4/Q5 не выставляются.
+
 ## 2026-12-06: v1.20.0 объединяет инфраструктуру проверок
 
 Код `b74f70b` объединяет carrier quadrature и закрытые real-контроли, diagnostic blind recovery, candidate progress, enhance listening packager и four-seed law diagnostics. Полный набор завершил 556/556 без fail/cancelled/skipped за 21:32.45, maximum RSS 412164 КБ, exit 0. Backend/web build и Prettier прошли, полный ESLint дал 0 errors и 68 прежних warnings. Повторные ревизии observer, enhance-packager, law-runner и quiet init дали PASS. Версия пакета поднята до 1.20.0, CHANGELOG фиксирует ограничения; аннотированный тег публикуется одним шагом с master.
