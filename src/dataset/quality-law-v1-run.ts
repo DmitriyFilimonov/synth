@@ -27,6 +27,7 @@ import {
   fitQualityLawV1Reference,
   measureQualityLawV1Profile,
   scoreQualityLawV1Profile,
+  qualityLawV1TargetedValues as targetedValues,
   type QualityLawV1CorruptionPair,
   type QualityLawV1Profile,
   type QualityLawV1Reference,
@@ -114,44 +115,6 @@ function createCorruption(
       coefficients: result.coefficients,
       localEndSec: result.localEndSec,
     },
-  };
-}
-
-/** Выбирает целевую долю и целевой штраф текущей порчи. */
-function targetedValues(
-  operation: Exclude<QualityLawV1CorruptionOperation, 'gain-minus-6'>,
-  originalProfile: QualityLawV1Profile,
-  corruptedProfile: QualityLawV1Profile,
-  originalScore: QualityLawV1Score,
-  corruptedScore: QualityLawV1Score,
-): Pick<
-  QualityLawV1CorruptionPair,
-  | 'originalFeature'
-  | 'corruptedFeature'
-  | 'originalTargetPenalty'
-  | 'corruptedTargetPenalty'
-> {
-  if (operation === 'sub-cut') {
-    return {
-      originalFeature: originalProfile.bodySubShare,
-      corruptedFeature: corruptedProfile.bodySubShare,
-      originalTargetPenalty: originalScore.bodyPenalty,
-      corruptedTargetPenalty: corruptedScore.bodyPenalty,
-    };
-  }
-  if (operation === 'attack100-boost') {
-    return {
-      originalFeature: originalProfile.attackLowMidShare,
-      corruptedFeature: corruptedProfile.attackLowMidShare,
-      originalTargetPenalty: originalScore.attack100Penalty,
-      corruptedTargetPenalty: corruptedScore.attack100Penalty,
-    };
-  }
-  return {
-    originalFeature: originalProfile.attackHighShare,
-    corruptedFeature: corruptedProfile.attackHighShare,
-    originalTargetPenalty: originalScore.attackHighPenalty,
-    corruptedTargetPenalty: corruptedScore.attackHighPenalty,
   };
 }
 
