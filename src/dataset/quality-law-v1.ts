@@ -210,6 +210,57 @@ export function scoreQualityLawV1Profile(
   };
 }
 
+/**
+ * Выбирает долю энергии и штраф, на которые направлена порча.
+ *
+ * @param operation - Операция порчи, задающая целевой признак
+ * @param originalProfile - Профиль исходного WAV
+ * @param corruptedProfile - Профиль испорченного WAV
+ * @param originalScore - Score и штрафы исходного WAV
+ * @param corruptedScore - Score и штрафы испорченного WAV
+ * @returns Целевые доли и штрафы исходного и испорченного WAV
+ * @remarks `sub-cut` выбирает `bodySubShare` и `bodyPenalty`,
+ *   `attack100-boost` — `attackLowMidShare` и
+ *   `attack100Penalty`, `high-cut` — `attackHighShare` и
+ *   `attackHighPenalty`.
+ */
+export function qualityLawV1TargetedValues(
+  operation: 'sub-cut' | 'attack100-boost' | 'high-cut',
+  originalProfile: QualityLawV1Profile,
+  corruptedProfile: QualityLawV1Profile,
+  originalScore: QualityLawV1Score,
+  corruptedScore: QualityLawV1Score,
+): Pick<
+  QualityLawV1CorruptionPair,
+  | 'originalFeature'
+  | 'corruptedFeature'
+  | 'originalTargetPenalty'
+  | 'corruptedTargetPenalty'
+> {
+  if (operation === 'sub-cut') {
+    return {
+      originalFeature: originalProfile.bodySubShare,
+      corruptedFeature: corruptedProfile.bodySubShare,
+      originalTargetPenalty: originalScore.bodyPenalty,
+      corruptedTargetPenalty: corruptedScore.bodyPenalty,
+    };
+  }
+  if (operation === 'attack100-boost') {
+    return {
+      originalFeature: originalProfile.attackLowMidShare,
+      corruptedFeature: corruptedProfile.attackLowMidShare,
+      originalTargetPenalty: originalScore.attack100Penalty,
+      corruptedTargetPenalty: corruptedScore.attack100Penalty,
+    };
+  }
+  return {
+    originalFeature: originalProfile.attackHighShare,
+    corruptedFeature: corruptedProfile.attackHighShare,
+    originalTargetPenalty: originalScore.attackHighPenalty,
+    corruptedTargetPenalty: corruptedScore.attackHighPenalty,
+  };
+}
+
 /** Пороги screening gate, зафиксированные до результата. */
 export const QUALITY_LAW_V1_GATE = {
   loudnessMedianAbsoluteDeltaMax: 0.25,
