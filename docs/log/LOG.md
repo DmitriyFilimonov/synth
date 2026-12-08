@@ -2,6 +2,14 @@
 
 Здесь я фиксирую, что сделано и почему. Пишу по датам, от свежего к старому внутри дня. Цель — чтобы по журналу можно было повторить шаги из любого тега.
 
+## 2026-12-08: Water_15 structural v2 завершён с NO GO
+
+`structural-beam-water15-v2` на ревизии `afa16b8` завершил все четыре сида и вышел со статусом 0 за 25:49:26; maximum RSS составил 348608 КБ. Beam Δglobal/residual RMS reduction по сидам: +0.375005 п.п./4.611337%, +0.231873/3.394765%, +0.283842/3.396246% и +0.030058/0.402868%. Saved global составил 92.242761, 93.401567, 91.926321 и 92.568946%. Это не новый лучший water_15: прежние automatic onset и carrier сохраняют более высокие результаты.
+
+Финальный gate получил 4/4 completed и improved 4/4, errors/skips/warnings=0, guards PASS. Средний прирост составил только +0.230195 п.п. при пороге 4.6, residual RMS reduction — 2.951304% при пороге 25%. Width 1 дал +0.223178 п.п., поэтому beam опередил контроль лишь на 0.007017 п.п. Итог — NO GO. W, глубина, группа, solver limits и пороги не менялись; 98% не достигнуто.
+
+Независимый `verify-structural-screening.ts` перерендерил все восемь saved patch/WAV и точно повторил global. Каждая refined-ветка содержит `savedCandidate`, candidate key присутствует в history, origin=`legacy-fft`; quadrature не используется. Протокол сохранён в `structural-beam-water15-v2/independent-verification.json`. Offline-результат не подключает production, не запускает CD или enhance и не выставляет Q4/Q5 или закон качества.
+
 ## 2026-12-07: Match-only screening новых бочек завершён
 
 Colombo BassDrum-LV1 и Synth Kick06 завершили по четыре сида на ревизии `8aa650b`: 300 итераций, 50 осцилляторов, integral, attackBoost=1. Общий сценарий вышел со статусом 0 за 15:42:08, maximum RSS составил 211280 КБ; `enhanceStarted=false`. Исходные SHA совпали с launch-протоколом: Colombo `597955…ed59`, Synth `cb1f21…b6d4`. Все восемь patch.json побайтово воспроизводят свои result.wav, features читаются у каждого сида. Это восемь повторных прогонов двух исходников, а не восемь независимых звуков.

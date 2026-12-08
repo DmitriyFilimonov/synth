@@ -8,7 +8,7 @@
 
 ## Актуальный статус после первого прохода
 
-Дата обновления: 2026-12-07. Этот блок фиксирует фактические решения;
+Дата обновления: 2026-12-08. Этот блок фиксирует фактические решения;
 разделы 1–2 ниже сохраняют исходный снимок, из которого начался план.
 
 - Этап 0 выполнен. Корневые зависимости восстановлены, остались четыре
@@ -62,8 +62,9 @@
 - BOg structural v2 закрыт объединённым отчётом четырёх сидов. Все
   4/4 улучшили saved beam, guards и независимые проверки прошли, но средний
   прирост составил только +0.586360 п.п., residual RMS reduction — 3.396376%.
-  Прежний gate дал NO GO. Water_15 structural v2 запущен на `afa16b8`,
-  process group 700964, с прежними W и порогами; его результат ещё не получен.
+  Прежний gate дал NO GO. Water_15 structural v2 тоже завершён с NO GO:
+  mean Δglobal +0.230195 п.п., residual reduction 2.951304%, improved 4/4,
+  guards PASS. Все восемь saved water patch/WAV независимо проверены.
 
 ## 1. Исходное состояние на момент передачи
 
@@ -262,7 +263,7 @@ BOg дал +1.135977 п.п. и 6.540045%, improved 4/4 и modulated saved 4/4;
 направление закрыто как основная ставка, несмотря на положительный небольшой
 эффект. Пороги и W после результатов не менялись.
 
-### Этап 3 — BOg v2 закрыт с NO GO; water_15 считается
+### Этап 3 — BOg и water_15 structural v2 закрыты с NO GO
 
 Когда 555278 завершится (automation напомнит):
 
@@ -288,7 +289,7 @@ BOg дал +1.135977 п.п. и 6.540045%, improved 4/4 и modulated saved 4/4;
    самостоятельного wall-clock heartbeat внутри одного candidate. Поэтому
    исходное пожелание «не реже 30 минут» не считается доказанным для
    бесконечно зависшего вызова; `progress.json` показывает последний живой
-   этап, но не заменяет resume checkpoint. Real water ждёт BOg recovery.
+   этап, но не заменяет resume checkpoint. На момент подготовки real water ждал BOg recovery.
 
 **Итог BOg, 2026-12-07:** recovery завершил сиды 3–4 со статусом 0.
 Независимый legacy-verifier подтвердил canonical PCM, global и history всех
@@ -298,11 +299,14 @@ residual RMS reduction 3.396376%, guards PASS, errors/skips/warnings=0.
 Прежний gate дал NO GO. Beam опередил width 1 только на 0.005377 п.п.
 Пороги и W после результатов не менялись.
 
-**Water:** после этой проверки запущен `structural-beam-water15-v2` на
-`afa16b8`, process group 700964, worker 700999. Параметры записаны в
-`datasets/structural-beam-water15-v2-launch.json`, а постоянный журнал — в
-`datasets/structural-beam-water15-v2.log`. Runner печатает JSON-события и
-обновляет `progress.json`. Итоговый gate и независимая проверка ещё впереди.
+**Итог water, 2026-12-08:** `structural-beam-water15-v2` завершил 4/4 на
+`afa16b8` и вышел со статусом 0. Mean Δglobal составил +0.230195 п.п.,
+residual RMS reduction — 2.951304%, improved 4/4, guards PASS,
+errors/skips/warnings=0. Прежний gate дал NO GO; beam опередил width 1 только
+на 0.007017 п.п. Все восемь saved patch/WAV независимо перерендерены,
+global и `savedCandidate` подтверждены. Отчёт лежит в
+`datasets/structural-beam-water15-v2/report.json`, протокол проверки — рядом
+в `independent-verification.json`. Пороги и W не менялись; 98% не достигнуто.
 
 ### Этап 4 — разблокировать закон качества (параллельно счёту)
 
@@ -394,7 +398,7 @@ residual RMS reduction 3.396376%, guards PASS, errors/skips/warnings=0.
 | BOg сиды 1–2 и 3–4 (готовые) | `/opt/synth/datasets/structural-beam-bog-v2/`, `/opt/synth/datasets/structural-beam-bog-v2-recovery/` |
 | BOg итог четырёх сидов и gate NO GO | `/opt/synth/datasets/structural-beam-bog-v2-final/report.json` |
 | Независимые проверки BOg | `seeds1-2-independent-verification.json` и `seeds3-4-independent-verification.json` в исходных каталогах |
-| Water structural v2 (считается) | process group 700964, `/opt/synth/datasets/structural-beam-water15-v2/`, журнал `structural-beam-water15-v2.log` |
+| Water structural v2 и gate NO GO | `/opt/synth/datasets/structural-beam-water15-v2/report.json`; независимая проверка — `independent-verification.json` |
 | Независимый verifier новых reports | `src/dataset/verify-structural-screening.ts`; старые BOg reports проверены legacy-скриптом на том же численном коде |
 | Residual-анализ WAV | `src/dataset/analyze-residual.ts` в ветке carrier modulation |
 | Target water_15 | `/opt/synth/raw/water_15_kick.wav`, SHA-256 `88ee0812…239037` |
