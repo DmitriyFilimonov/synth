@@ -335,12 +335,14 @@ global и `savedCandidate` подтверждены. Отчёт лежит в
    и `law-synth-kick06.json`. У Colombo списки violations содержат 2/3/2/3
    записи, у Kick06 они пусты. Ни пустой список, ни низкий global не дают
    ярлыка `poorKick`: четыре сида остаются одним звуком, а Synth не является
-   микрофонной записью. Для независимой разметки опубликована страница
-   `http://176.124.213.152:3000/free-kick-holdout-v1/`: десять исходников,
-   лицензии и три варианта выбора для пользователя, без enhance или Q5-голосов.
-   Все десять HTTP WAV совпали с исходными SHA, повторная публикация оставила
-   файлы неизменными. Теперь нужны человеческие метки пользователя. До них и
-   фиксации скалярного закона enhance и Q1–Q3 verdict не запускаются.
+   микрофонной записью. Пользователь назвал K02 лучшим в наборе, но не
+   хорошим в абсолютном смысле; остальные хуже только относительно него.
+   K03–K10 исключены из EDM-задачи как акустические записи, а не как плохие
+   бочки. Многочасовая разметка прекращена без абсолютных меток и без Q5-голоса.
+   `source-review-feedback.json` и публичная страница фиксируют этот результат;
+   все десять HTTP WAV повторно совпали с исходными SHA. K02 остаётся лишь
+   best-of-set, не accepted reference. До принятого скалярного закона и
+   независимых плохих входов enhance и Q1–Q3 verdict не запускаются.
 4. Гипотезу о поздних низких компонентах проверять только как кандидата,
    а не как установленный отзывом закон: late-onset низкочастотная
    компонента может быть структурным признаком, но текущий пакет не дал
@@ -399,7 +401,7 @@ global и `savedCandidate` подтверждены. Отчёт лежит в
 | Состояние тестов/recovery | `/opt/synth/datasets/structural-onset-discovery-tests-scheduling.json` |
 | Free kick provenance и match-only протокол | `/opt/synth/datasets/free-kick-holdout-v1/provenance.json`, `match-screening-launch.json` |
 | Colombo и Kick06 candidate diagnostics | `/opt/synth/datasets/free-kick-holdout-v1/law-colombo-lv1.json`, `law-synth-kick06.json`; Q1–Q5=null |
-| Независимая разметка исходников, ждёт пользователя | `http://176.124.213.152:3000/free-kick-holdout-v1/`; восстановление — `free-kick-holdout-v1/publish-source-review.cjs`; `userLabels=null` |
+| Относительный выбор исходников | `free-kick-holdout-v1/source-review-feedback.json`; K02 — best-of-set, не accepted reference; абсолютные метки и Q1–Q5=null |
 | BOg сиды 1–2 и 3–4 (готовые) | `/opt/synth/datasets/structural-beam-bog-v2/`, `/opt/synth/datasets/structural-beam-bog-v2-recovery/` |
 | BOg итог четырёх сидов и gate NO GO | `/opt/synth/datasets/structural-beam-bog-v2-final/report.json` |
 | Независимые проверки BOg | `seeds1-2-independent-verification.json` и `seeds3-4-independent-verification.json` в исходных каталогах |
