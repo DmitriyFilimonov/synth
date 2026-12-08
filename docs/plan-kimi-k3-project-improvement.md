@@ -345,8 +345,13 @@ global и `savedCandidate` подтверждены. Отчёт лежит в
    18/24, семейства — 7/5/6. Итог NO GO, пороги не менялись. Независимая
    проверка подтвердила 32/32 WAV и полный gate. Weak-check не является
    holdout или `poorKick`; K01/K02 остаются одним exploratory происхождением.
-   До принятого закона и неприкосновенных новых данных enhance и Q1–Q3 verdict
-   не запускаются.
+   Новый `electronic-holdout-v2` содержит 14 WAV из Octal, Fischer и Sonic Pi;
+   provenance и SHA зафиксированы до признаков. Независимая репликация v1.2 на
+   `a90d47b` сохранила прежний `allReferenceFit` и дала NO GO: separated 9/14,
+   targeted 28/42, Octal 9/12, singleton 0/1. Независимая проверка подтвердила
+   56/56 WAV и повторный gate. Прежний NO GO не отменяется, новые данные не
+   создали accepted law и не доказали плохое качество источников. До принятого
+   закона и неприкосновенных новых данных enhance и Q1–Q3 verdict не запускаются.
 4. Гипотезу о поздних низких компонентах проверять только как кандидата,
    а не как установленный отзывом закон: late-onset низкочастотная
    компонента может быть структурным признаком, но текущий пакет не дал
@@ -407,6 +412,7 @@ global и `savedCandidate` подтверждены. Отчёт лежит в
 | Colombo и Kick06 candidate diagnostics | `/opt/synth/datasets/free-kick-holdout-v1/law-colombo-lv1.json`, `law-synth-kick06.json`; Q1–Q5=null |
 | Слабые входы и объективная диагностика | `free-kick-holdout-v1/source-review-feedback.json`, `weak-electronic-diagnostics/{beat-report.json,wav-diagnostics.json}`; все слабые для цели, K02 не accepted reference, Q1–Q5=null; публичная страница удалена |
 | Кандидатный закон v1.1 и NO GO | `docs/spec-quality-law-v1.md`, `free-kick-holdout-v1/quality-law-v1-screening/{report.json,independent-verification.json}`; LOO 6/8, targeted 18/24, enhance не запускался |
+| Независимая репликация v1.2 и NO GO | `docs/spec-quality-law-v1_2.md`, `electronic-holdout-v2/{provenance.json,conversion-verification.json,quality-law-v1_2-screening/report.json,independent-verification.json}`; targeted 28/42, overall NO GO |
 | BOg сиды 1–2 и 3–4 (готовые) | `/opt/synth/datasets/structural-beam-bog-v2/`, `/opt/synth/datasets/structural-beam-bog-v2-recovery/` |
 | BOg итог четырёх сидов и gate NO GO | `/opt/synth/datasets/structural-beam-bog-v2-final/report.json` |
 | Независимые проверки BOg | `seeds1-2-independent-verification.json` и `seeds3-4-independent-verification.json` в исходных каталогах |

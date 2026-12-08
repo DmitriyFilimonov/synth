@@ -2,6 +2,16 @@
 
 Здесь я фиксирую, что сделано и почему. Пишу по датам, от свежего к старому внутри дня. Цель — чтобы по журналу можно было повторить шаги из любого тега.
 
+## 2026-12-08: Независимая репликация v1.2 тоже получила NO GO
+
+Собран новый `electronic-holdout-v2` из трёх независимых происхождений: все 12 Octal house-core kicks, Fischer TR-808 и Sonic Pi Electro. Репозитории и коммиты зафиксированы, лицензии CC0. Octal и Fischer скопированы побайтово, Sonic Pi преобразован из стерео FLAC в mono/16-bit/44.1kHz без нормализации и обрезки. Все 14 WAV прошли строгий parser; feature analysis начался только после заморозки provenance. Публичная страница не создавалась.
+
+`docs/spec-quality-law-v1_2.md` заранее зафиксировал неизменный score v1.1 и replication gate. Runner использует буквальный `allReferenceFit` старого отчёта, а не обучает его заново. Методическая и декомпозиционная ревизии проверили topology 14×3, per-origin counts, прежний NO GO и публикацию. После исправления guards добавлены safe ID, duplicate-output отказ, `mkdtempSync`, hard link без clobber и публикация `report.json` последним. Вложенный `corruptions/report.json` отдельно проверен. Targeted tests завершились 35/35, TypeScript, ESLint и Prettier прошли.
+
+Реальный прогон на `a90d47b39284f1b74b992efdd3e3ccddd2f6f633` дал NO GO. Loudness median/max составили 0.000144/0.003779 и прошли. Separated targets — 9/14, targeted pairs — 28/42 при пороге 39. Octal дал 9/12 при пороге 11, Fischer и Sonic Pi — по 0/1. Семейства sub-cut, attack100-boost и high-cut дали 12/14, 9/14 и 7/14; медианы целевого штрафа составили 2.397612, 0.282357 и 0.000020, а разницы score — 26.028023, 5.494561 и 0.012175. Пороги и источники после результата не менялись, enhance не запускался.
+
+`overallScreeningGo=false` сохраняет прежний NO GO независимо от новых данных. Независимый `independent-verification.json` подтвердил 56/56 WAV, SHA, исходную длину, профили, score и topology gate. Репликация не подтвердила v1.1 и не создала accepted law или `poorKick`. Это также не доказывает, что Octal, Fischer или Sonic Pi плохие: score покрывает только три направления и не измеряет общее качество. Q1–Q5 остаются null.
+
 ## 2026-12-08: Кандидатный закон v1.1 получил NO GO
 
 `docs/spec-quality-law-v1.md` заранее зафиксировал три WAV-признака, RBJ-порчи, targeted gate и критерии остановки. Методическая ревизия сначала отклонила FFmpeg-ширину и слабый gate, затем дала PASS; декомпозиционная ревизия нашла и помогла закрыть обход топологии с дубликатами порч. JSDoc-ревизии не меняли логику. Реальный запуск выполнен на `8790d36c1df54156695bb566e59df1b5d088f339` с frozen manifest и `--inputs-sha c517…e4e`. Targeted tests завершились 23/23, полный набор — 579/579 без fail/cancelled/skipped, TypeScript, ESLint и Prettier прошли.

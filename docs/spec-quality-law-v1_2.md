@@ -128,3 +128,26 @@ Runner публикует новый каталог только для заве
 попадает. Отчёт всегда содержит
 `enhanceStarted=false`, `productionConnected=false`, `acceptedQualityLaw=false`,
 `poorKick=null` и Q1–Q5=null.
+
+## 6. Реальная репликация, 2026-12-08
+
+Прогон выполнен на ревизии `a90d47b39284f1b74b992efdd3e3ccddd2f6f633`
+со SHA спецификации `47a34bb5d2ba8e8603c64b7fbd200e6b557e09ae12083236aaa12542b2a9d112`.
+Runner проверил прежний NO GO, manifest, conversion verification и все входы.
+Отчёт находится в `electronic-holdout-v2/quality-law-v1_2-screening/report.json`.
+
+- Loudness median/max: 0.000144 / 0.003779 — PASS.
+- Separated holdout targets: 9/14.
+- Targeted pairs: 28/42 при пороге 39 — FAIL.
+- Octal: 9/12 при пороге 11 — FAIL.
+- Fischer TR-808 и Sonic Pi Electro: по 0/1 — FAIL.
+- Семейства `sub-cut`, `attack100-boost`, `high-cut`: 12/14, 9/14 и 7/14.
+- Медианы прироста целевого штрафа: 2.397612, 0.282357 и 0.000020.
+- Медианы разницы score: 26.028023, 5.494561 и 0.012175.
+- `holdoutReplicationGo=false`, `overallScreeningGo=false`.
+
+Независимая проверка перечитала 56/56 WAV, подтвердила SHA, media-формат и
+исходную длину, повторно вычислила профили и score и полностью повторила gate.
+Протокол сохранён в `independent-verification.json`. Прежний NO GO не отменён,
+пороги и источники не менялись, enhance не запускался. Новые независимые данные
+не подтвердили v1.1, но не сделали K01/K02 или сами источники плохими.
