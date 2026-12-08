@@ -328,21 +328,19 @@ global и `savedCandidate` подтверждены. Отчёт лежит в
    вслепую: сначала показать на правильной enhance-паре, как меняются высота,
    спад, атака, тело и хвост. Известные отклонения water seed 1 — спад
    +27.857 мс при предложенных 13.55 мс; превышения полос есть у всех сидов.
-3. **Q1–Q3:** главный дефицит — независимые плохие бочки и принятый закон.
-   Десять свободных файлов собраны, а Colombo LV1 и Synth Kick06 прошли
-   match-only screening по четыре сида. Все восемь patch/WAV каноничны;
-   diagnostics-only отчёты лежат в `free-kick-holdout-v1/law-colombo-lv1.json`
-   и `law-synth-kick06.json`. У Colombo списки violations содержат 2/3/2/3
-   записи, у Kick06 они пусты. Ни пустой список, ни низкий global не дают
-   ярлыка `poorKick`: четыре сида остаются одним звуком, а Synth не является
-   микрофонной записью. Пользователь назвал K02 лучшим в наборе, но не
-   хорошим в абсолютном смысле; остальные хуже только относительно него.
-   K03–K10 исключены из EDM-задачи как акустические записи, а не как плохие
-   бочки. Многочасовая разметка прекращена без абсолютных меток и без Q5-голоса.
-   `source-review-feedback.json` и публичная страница фиксируют этот результат;
-   все десять HTTP WAV повторно совпали с исходными SHA. K02 остаётся лишь
-   best-of-set, не accepted reference. До принятого скалярного закона и
-   независимых плохих входов enhance и Q1–Q3 verdict не запускаются.
+3. **Q1–Q3:** пользователь обозначил все входы слабыми для цели, включая
+   K02. K02 остаётся best-of-set, но не accepted reference. K01/K02 теперь
+   являются пользовательски размеченными слабыми электронными входами одной
+   группы происхождения; K03–K10 исключены из EDM-задачи по происхождению,
+   а не по качеству записи. Публичная страница удалена по просьбе пользователя,
+   локальные WAV и `source-review-feedback.json` сохранены. Следующий дефицит —
+   принятый скалярный закон и новые независимые электронные источники.
+   `weak-electronic-diagnostics` подтверждает перекос атаки K02 в 100–160 Гц:
+   88.364013% против медианы эталонов 40.880189%. Низ тела при этом не пуст:
+   20–30 Гц занимает 56.055928%, 30–60 Гц — 43.900923%. Модель биения отклонена
+   у K01/K02 и принята у 4/8 эталонов. Это измерения для построения закона,
+   не готовые пороги и не разрешение усилить саб или атаку. До принятого закона
+   enhance и Q1–Q3 verdict не запускаются.
 4. Гипотезу о поздних низких компонентах проверять только как кандидата,
    а не как установленный отзывом закон: late-onset низкочастотная
    компонента может быть структурным признаком, но текущий пакет не дал
@@ -401,7 +399,7 @@ global и `savedCandidate` подтверждены. Отчёт лежит в
 | Состояние тестов/recovery | `/opt/synth/datasets/structural-onset-discovery-tests-scheduling.json` |
 | Free kick provenance и match-only протокол | `/opt/synth/datasets/free-kick-holdout-v1/provenance.json`, `match-screening-launch.json` |
 | Colombo и Kick06 candidate diagnostics | `/opt/synth/datasets/free-kick-holdout-v1/law-colombo-lv1.json`, `law-synth-kick06.json`; Q1–Q5=null |
-| Относительный выбор исходников | `free-kick-holdout-v1/source-review-feedback.json`; K02 — best-of-set, не accepted reference; абсолютные метки и Q1–Q5=null |
+| Слабые входы и объективная диагностика | `free-kick-holdout-v1/source-review-feedback.json`, `weak-electronic-diagnostics/{beat-report.json,wav-diagnostics.json}`; все слабые для цели, K02 не accepted reference, Q1–Q5=null; публичная страница удалена |
 | BOg сиды 1–2 и 3–4 (готовые) | `/opt/synth/datasets/structural-beam-bog-v2/`, `/opt/synth/datasets/structural-beam-bog-v2-recovery/` |
 | BOg итог четырёх сидов и gate NO GO | `/opt/synth/datasets/structural-beam-bog-v2-final/report.json` |
 | Независимые проверки BOg | `seeds1-2-independent-verification.json` и `seeds3-4-independent-verification.json` в исходных каталогах |
