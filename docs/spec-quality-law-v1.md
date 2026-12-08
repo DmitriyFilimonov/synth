@@ -199,3 +199,24 @@ Runner сохраняет `report.json`, `report.md`, SHA всех входов 
 версию Node и все guard-вычисления. Отчёт всегда содержит
 `enhanceStarted=false`, `productionConnected=false`, `poorKick=null` и
 Q1–Q5=null.
+
+## 7. Реальный результат, 2026-12-08
+
+Прогон на ревизии `8790d36c1df54156695bb566e59df1b5d088f339` выполнен по
+этой спецификации с зафиксированным `--inputs-sha c517…e4e`. Отчёт находится
+в `datasets/free-kick-holdout-v1/quality-law-v1-screening/report.json`.
+
+- Loudness: median 0.000055, max 0.000549 — PASS.
+- LOO separated references: 6/8 — FAIL при пороге 7/8.
+- Targeted corruption pairs: 18/24 — FAIL при пороге 22/24.
+- Семейства `sub-cut`, `attack100-boost`, `high-cut`: 7/8, 5/8 и 6/8.
+- Медианы прироста целевого штрафа: 1.715014, 0.270915 и 0.231320;
+  две атаковые семьи не достигли 0.5.
+- Weak floor: 44.010199. K01 получил 0.020940, K02 — 0.559682;
+  weak-electronic-screening-check формально PASS.
+- Итог: `screeningGo=false`, NO GO.
+
+Независимая проверка перечитала 32/32 WAV, подтвердила SHA, media-формат,
+профили и score, а затем полностью повторила topology gate. Протокол сохранён в
+`independent-verification.json`. Пороги, признаки и порчи после результата не
+менялись. Enhance не запускался; accepted law, `poorKick` и Q1–Q5 не появились.
